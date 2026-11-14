@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>Token Launch Radar</h1>
+  <p class="sub">342 protocols record no token in the snapshot. This board ranks the 180 best launch
+  candidates by implied value — what a token would be worth if the protocol's record stayed as it is —
+  and shows how to farm each one.</p>
+</header>
+<main>
+  <section id="controls" aria-label="Filters">
+    <label>Search <input id="q" type="search" placeholder="protocol name or slug"></label>
+    <label>Category <select id="cat"><option value="">All categories</option></select></label>
+    <label>Chain <select id="chain"><option value="">All chains</option></select></label>
+    <label>Sort <select id="sort">
+      <option value="rank">Rank (implied value)</option>
+      <option value="tvl">TVL</option>
+      <option value="growth">7-day growth</option>
+      <option value="name">Name</option>
+    </select></label>
+  </section>
+  <p id="count"></p>
+  <section id="detail" aria-live="polite"></section>
+  <table>
+    <thead><tr>
+      <th data-sort="rank">#</th><th data-sort="name">Protocol</th><th>Category</th>
+      <th>Chains</th><th data-sort="tvl">TVL</th><th data-sort="growth">7d</th>
+      <th data-sort="rank">Implied value</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<footer>
+  <p><strong>How the value is priced.</strong> Implied value = TVL × the median market-cap-to-TVL
+  ratio of the token-bearing protocols in the same category (computed from this snapshot; the
+  snapshot-wide median when a category has too few peers), lifted by seven-day TVL growth and by
+  how long the protocol has run with no token. No name is ever priced from a list: the same
+  figures on another protocol give the same value.</p>
+  <p><strong>What counts as pre-token.</strong> Every row records no token — both gecko_id and
+  symbol are null in the snapshot — and no row is a wrapped, staked, bridged or exchange product.
+  A protocol on this board may still have a token its DefiLlama record does not carry; the board
+  ranks what the record shows. Source: DefiLlama api.llama.fi/protocols, snapshot of <span id="asof"></span>.
+  Farm steps are generated from each protocol's own category, chains and TVL.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
