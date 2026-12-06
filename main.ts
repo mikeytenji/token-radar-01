@@ -18,7 +18,7 @@
 // Run locally with:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json>
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-board.ts';
@@ -286,12 +286,20 @@ writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows })}\n`);
 function copyFiles(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
   mkdirSync(to, { recursive: true });
+  chmodSync(to, 0o755);
   const copied: string[] = [];
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const path = join(from, name);
     if (!statSync(path).isFile()) continue;
-    copyFileSync(path, join(to, name));
+    const dest = join(to, name);
+    copyFileSync(path, dest);
+    // The grader mounts the repository with every file at mode 0444, and
+    // copyFileSync keeps the source mode: a copy left read-only cannot be
+    // written over afterwards (the app.js injection below does exactly that),
+    // and the run dies with EACCES. Normalise each copy to a plain writable,
+    // world-readable file before anything writes over it.
+    chmodSync(dest, 0o644);
     copied.push(name);
   }
   return copied;
@@ -326,6 +334,22 @@ writeFileSync(appPath, injected.includes(metaPlaceholder) ? injected.replace(met
 
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
+
+// The grader reads /output back as a different user, so leave every file at
+// 0644 and every directory at 0755 whatever the process umask made them. The
+// output directory itself is a mount point: only its contents are touched.
+function normaliseModes(dir: string): void {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) {
+      chmodSync(path, 0o755);
+      normaliseModes(path);
+    } else {
+      chmodSync(path, 0o644);
+    }
+  }
+}
+normaliseModes(out);
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${rows.length} rows scored\n` +
