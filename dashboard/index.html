@@ -3,51 +3,94 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Launch Radar — pre-token protocols ranked by implied value</title>
+<title>Token Launch Radar — every pre-token protocol, ranked by what its launch would be worth</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header>
-  <h1>Token Launch Radar</h1>
-  <p class="sub">342 protocols record no token in the snapshot. This board ranks the 180 best launch
-  candidates by implied value — what a token would be worth if the protocol's record stayed as it is —
-  and shows how to farm each one.</p>
+<header class="topbar">
+  <span class="brand"><span class="dot"></span> Token Launch Radar</span>
+  <span class="topmeta">Snapshot <span id="asof"></span> · DefiLlama protocol index · model <span id="model"></span></span>
 </header>
 <main>
-  <section id="controls" aria-label="Filters">
-    <label>Search <input id="q" type="search" placeholder="protocol name or slug"></label>
+  <section class="hero">
+    <div class="hero-text">
+      <h1>Which pre-token protocol is worth farming next?</h1>
+      <p>Every protocol in the snapshot that records no token — and is not a wrapped, staked or bridged
+      product of one that trades — is priced by the market's own arithmetic: its TVL times the
+      market-cap-to-TVL ratio its live-token peers actually trade at, lifted by its seven-day growth
+      and by how long it has run with no token. Pick a row for the full arithmetic and its farm plan.</p>
+    </div>
+    <dl class="stats" id="stats"></dl>
+  </section>
+
+  <section class="controls" aria-label="Filters">
+    <label>Search <input id="q" type="search" placeholder="name, category or chain"></label>
     <label>Category <select id="cat"><option value="">All categories</option></select></label>
     <label>Chain <select id="chain"><option value="">All chains</option></select></label>
+    <span class="toggle" role="group" aria-label="Token status">
+      <button id="viewPre" class="on" type="button">Pre-token board</button>
+      <button id="viewLive" type="button">Live tokens (the peer set)</button>
+    </span>
+    <label class="check"><input id="wl" type="checkbox"> Watchlist only</label>
     <label>Sort <select id="sort">
       <option value="rank">Rank (implied value)</option>
+      <option value="value">Implied value</option>
       <option value="tvl">TVL</option>
       <option value="growth">7-day growth</option>
+      <option value="age">Age with no token</option>
+      <option value="ratio">Peer ratio</option>
       <option value="name">Name</option>
     </select></label>
+    <span id="count" class="count"></span>
   </section>
-  <p id="count"></p>
-  <section id="detail" aria-live="polite"></section>
-  <table>
-    <thead><tr>
-      <th data-sort="rank">#</th><th data-sort="name">Protocol</th><th>Category</th>
-      <th>Chains</th><th data-sort="tvl">TVL</th><th data-sort="growth">7d</th>
-      <th data-sort="rank">Implied value</th>
-    </tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
+
+  <section id="boardWrap">
+    <table id="board">
+      <thead><tr>
+        <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th>Chains</th>
+        <th data-sort="tvl" class="num">TVL</th><th data-sort="growth" class="num">7d</th>
+        <th data-sort="age" class="num">Age, no token</th><th data-sort="ratio" class="num">Peer ratio</th>
+        <th data-sort="value" class="num">Implied value</th><th>Status</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="tablenote">Peer ratio = the median market-cap-to-TVL of the category's live-token peers, shrunk toward the
+    snapshot-wide median when a category has few peers; the count of peers is in the detail view. Implied value is this
+    model's estimate of a launch, not a price and not a promise that a token will exist.</p>
+  </section>
+
+  <section id="liveWrap" hidden>
+    <h2 class="livehead">Live tokens — set aside, and used as the pricing peers</h2>
+    <p class="tablenote">These protocols already have a token that trades, so they are not farm targets for a launch.
+    They are shown because they price the board: each category's peer ratio is the median of these protocols'
+    market-cap-to-TVL. Top 80 by market cap.</p>
+    <table id="liveTable">
+      <thead><tr><th>Protocol</th><th>Category</th><th>Chains</th>
+      <th class="num">TVL</th><th class="num">Market cap</th><th class="num">Mcap / TVL</th></tr></thead>
+      <tbody id="liveRows"></tbody>
+    </table>
+  </section>
 </main>
+
+<aside id="detail" aria-live="polite"></aside>
+
 <footer>
-  <p><strong>How the value is priced.</strong> Implied value = TVL × the median market-cap-to-TVL
-  ratio of the token-bearing protocols in the same category (computed from this snapshot; the
-  snapshot-wide median when a category has too few peers), lifted by seven-day TVL growth and by
-  how long the protocol has run with no token. No name is ever priced from a list: the same
-  figures on another protocol give the same value.</p>
-  <p><strong>What counts as pre-token.</strong> Every row records no token — both gecko_id and
-  symbol are null in the snapshot — and no row is a wrapped, staked, bridged or exchange product.
-  A protocol on this board may still have a token its DefiLlama record does not carry; the board
-  ranks what the record shows. Source: DefiLlama api.llama.fi/protocols, snapshot of <span id="asof"></span>.
-  Farm steps are generated from each protocol's own category, chains and TVL.</p>
+  <p><strong>How the value is priced (model <span id="model2"></span>).</strong> Implied value = TVL × peer ratio ×
+  growth multiplier × maturity multiplier. The peer ratio is the median market-cap-to-TVL of the token-bearing
+  protocols in the same category, computed from this snapshot and shrunk toward the snapshot-wide median
+  (<span id="globalRatio"></span>) with weight n/(n+3); a category with fewer than three live peers is priced at
+  that snapshot-wide median, because one or two peers are an anecdote, not a market. The growth
+  multiplier is 1 + the seven-day TVL change (clamped to −50%…+200%) divided by 400. The maturity multiplier is
+  1 + 12% per year the protocol has run with no token, up to four years. No name is priced from a list: the same
+  figures on another protocol give the same value, and the page recomputes every row from the same numbers
+  board.json carries.</p>
+  <p><strong>What counts as pre-token.</strong> A row records no token — both gecko_id and symbol are null in the
+  snapshot — and is not a wrapped, staked, bridged or exchange product of a token that trades. Say a protocol
+  <em>records</em> no token, never that it has none: DefiLlama's record may lag a launch. The watchlist is the
+  house's floor — every protocol at or above the snapshot floor that passes the same test — and this board
+  covers all of it, then keeps going below the floor, where the early finds are.</p>
 </footer>
+<script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

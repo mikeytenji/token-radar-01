@@ -1,19 +1,21 @@
-// Token launch radar (Node 22, standard library only).
+// Token launch radar, model radar-2 (Node 22, standard library only).
 //
-// Reads the sealed DefiLlama snapshot, ranks the pre-token protocols by an
-// implied launch value, writes the board to /output/board.json, injects the
-// board's compact rows into the dashboard's app.js, copies dashboard/ and
+// Reads the sealed DefiLlama snapshot, ranks every rankable pre-token
+// protocol by an implied launch value, writes the board to /output/board.json,
+// writes the dashboard's data to /output/data.js (beside dashboard/, so the
+// dossier's source text stays the page's own code), copies dashboard/ and
 // screenshots/ to /output, and writes /output/dossier.json with the vendored
 // dossier builder.
 //
 // The value model uses only the snapshot's own figures. A protocol that
 // records no token is priced the way the market prices the tokens that do
-// trade: its TVL times the median market-cap-to-TVL ratio of the token-bearing
-// protocols in its own category (computed at runtime from this snapshot, with
-// the snapshot-wide median as the fallback when a category has too few peers),
-// lifted by its seven-day TVL growth and by how long it has run with no token.
-// Nothing is priced from a list of names: the same figures on another protocol
-// give the same value.
+// trade: its TVL times the market-cap-to-TVL ratio of the token-bearing
+// protocols in its own category (computed at runtime from this snapshot),
+// shrunk toward the snapshot-wide median when the category has few live
+// peers, then lifted by its seven-day TVL growth and by how long it has run
+// with no token. Nothing is priced from a list of names: the same figures on
+// another protocol give the same value, and every row carries the arithmetic
+// (ratio, peer count, both multipliers) so the dashboard can show its work.
 //
 // Run locally with:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json>
@@ -27,7 +29,8 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-const BOARD_ROWS = 180;
+const MODEL_VERSION = 'radar-2';
+const NL = String.fromCharCode(10);
 
 /** --name <value> out of the arguments, or the fallback. */
 function arg(name: string, fallback: string): string {
@@ -103,29 +106,78 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
 
-/** The median mcap/TVL of a category's token-bearing peers, or the global median. */
-function peerRatio(category: string | null, byCategory: Map<string, number[]>, global: number): number {
-  const peers = category === null ? undefined : byCategory.get(category);
-  if (peers !== undefined && peers.length >= 3) return clamp(median(peers), 0.02, 5);
-  return global;
+interface PeerStats {
+  /** category slug key -> the live peers' mcap/TVL ratios */
+  byCategory: Map<string, number[]>;
+  globalMedian: number;
+  liveCount: number;
+}
+
+function peerStats(snapshot: Snapshot): PeerStats {
+  const byCategory = new Map<string, number[]>();
+  const all: number[] = [];
+  for (const p of snapshot.protocols) {
+    if (p.mcap_usd !== null && p.tvl_usd > 0) {
+      // Winsorised to [0.01, 1]: a live peer whose token is worth many times
+      // its TVL is a token business, not a DeFi valuation, and would drag a
+      // whole category's price with it (the snapshot's one Risk Curators
+      // peer sits near 3).
+      const r = clamp(p.mcap_usd / p.tvl_usd, 0.01, 1);
+      all.push(r);
+      if (p.category !== null) {
+        const arr = byCategory.get(p.category) ?? [];
+        arr.push(r);
+        byCategory.set(p.category, arr);
+      }
+    }
+  }
+  return { byCategory, globalMedian: clamp(median(all), 0.02, 5), liveCount: all.length };
 }
 
 /**
- * The implied value of a token the protocol has not issued, in whole dollars:
- * TVL x the category peers' median mcap/TVL, lifted by seven-day growth
- * (clamped to -50%..+200%, worth up to +50%) and by the years it has run
- * with no token (up to +48% at four years and more).
+ * The peer ratio a protocol is priced at: its category's median live
+ * mcap/TVL when the category has at least three live peers, shrunk toward
+ * the snapshot-wide median with weight n/(n+3); a category with fewer than
+ * three live peers cannot carry a price of its own — one or two peers are an
+ * anecdote, not a market — so those protocols are priced at the
+ * snapshot-wide median and the row says how many peers stood behind it.
  */
-function impliedValue(p: Protocol, asOf: string, byCategory: Map<string, number[]>, global: number): number {
-  const ratio = peerRatio(p.category, byCategory, global);
+function peerRatio(category: string | null, stats: PeerStats): { ratio: number; peers: number } {
+  const peers = category === null ? undefined : stats.byCategory.get(category);
+  if (peers === undefined || peers.length < 3) {
+    return { ratio: stats.globalMedian, peers: peers === undefined ? 0 : peers.length };
+  }
+  const cat = clamp(median(peers), 0.02, 1);
+  const n = peers.length;
+  return { ratio: clamp((n * cat + 3 * stats.globalMedian) / (n + 3), 0.02, 1), peers: n };
+}
+
+interface Breakdown {
+  value: number;
+  ratio: number;
+  peers: number;
+  growthMult: number;
+  maturityMult: number;
+  years: number | null;
+}
+
+/**
+ * The implied value of a token the protocol has not issued, in whole dollars,
+ * with the arithmetic exposed: TVL x peer ratio x growth multiplier (the
+ * seven-day TVL change, clamped to -50%..+200%, worth up to +50%) x maturity
+ * multiplier (the years run with no token, up to +48% at four years and more).
+ */
+function impliedValue(p: Protocol, asOf: string, stats: PeerStats): Breakdown {
+  const { ratio, peers } = peerRatio(p.category, stats);
   const growthPct = p.change_7d === null ? 0 : clamp(p.change_7d, -50, 200);
-  const growth = 1 + growthPct / 400;
-  let years = 0;
+  const growthMult = 1 + growthPct / 400;
+  let years: number | null = null;
   if (p.listed_at !== null) {
     years = clamp((Date.parse(asOf) - Date.parse(p.listed_at)) / (365.25 * 86_400_000), 0, 5);
   }
-  const age = 1 + 0.12 * Math.min(years, 4);
-  return Math.max(1, Math.round(p.tvl_usd * ratio * growth * age));
+  const maturityMult = 1 + 0.12 * Math.min(years ?? 0, 4);
+  const value = Math.max(1, Math.round(p.tvl_usd * ratio * growthMult * maturityMult));
+  return { value, ratio, peers, growthMult, maturityMult, years };
 }
 
 // ---------------------------------------------------------------- farm steps
@@ -134,42 +186,138 @@ function money(n: number): string {
   return `$${n.toLocaleString('en-US')}`;
 }
 
+/** A tiny deterministic hash of the slug, so phrasing variants are stable per protocol. */
+function slugHash(slug: string): number {
+  let h = 0;
+  for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+interface GasClass { label: string; tx: string; bridge: string }
+
+/** What one transaction costs on the protocol's main chain, by chain class. */
+function gasClass(chain: string): GasClass {
+  if (chain === 'Ethereum') return { label: 'Ethereum mainnet gas', tx: '$8–$25', bridge: '$10–$30' };
+  if (chain === 'Solana') return { label: 'Solana fees', tx: 'under $0.50', bridge: '$1–$5' };
+  if (chain === 'Binance') return { label: 'BNB Chain gas', tx: '$0.20–$1', bridge: '$1–$4' };
+  if (chain === 'Bitcoin') return { label: 'Bitcoin fees', tx: '$1–$6', bridge: '$2–$8' };
+  return { label: `${chain} gas (an L2 or low-fee chain)`, tx: '$0.10–$1.50', bridge: '$1–$6' };
+}
+
+/** The capital a farm plan works with, scaled to the protocol's TVL tier. */
+function capitalTier(tvl: number): { lo: number; hi: number } {
+  if (tvl >= 500_000_000) return { lo: 250, hi: 1000 };
+  if (tvl >= 50_000_000) return { lo: 150, hi: 750 };
+  return { lo: 100, hi: 500 };
+}
+
 function chainOf(p: Protocol): string {
   return p.chains.length > 0 ? p.chains[0]! : 'its home chain';
 }
 
-function coreStep(p: Protocol): string {
-  const chain = chainOf(p);
+/** The protocol's core farming action, by category, two phrasings each. */
+function coreAction(p: Protocol, cap: { lo: number; hi: number }, variant: number): string {
+  const amt = `${money(cap.lo)}–${money(cap.hi)}`;
   switch (p.category) {
     case 'Dexs':
-      return `Swap ${money(100)}–${money(500)} between two major assets through ${p.name} on ${chain}: one trade costs the pool fee plus roughly $1–$5 in gas, takes 2–5 minutes to confirm, and a second swap on a different pair the following week counts as a separate interaction.`;
+      return variant === 0
+        ? `Swap ${amt} between two major assets (a stablecoin and the chain's main token) through ${p.name}'s largest pool, then make a second swap back on a different pair so both directions count as volume.`
+        : `Route one ${amt} swap through ${p.name}'s most liquid pair, and a second, smaller swap on a long-tail pair: two distinct pools touched reads as real use, not wash volume.`;
     case 'Lending':
-      return `Supply ${money(100)}–${money(500)} of collateral to ${p.name}'s lending markets on ${chain}, then borrow a small amount against it: the supply takes one approval plus one deposit transaction, roughly $2–$8 in gas, and 5–10 minutes end to end.`;
+      return variant === 0
+        ? `Supply ${amt} of stablecoin collateral to ${p.name}'s main lending market, then borrow about a third of it back and re-supply the borrow once: the loop is one approval plus three transactions and leaves both a supply and a borrow balance open.`
+        : `Deposit ${amt} into ${p.name}'s lending market and take a small borrow against it at under 40% loan-to-value, so the position survives a bad week without liquidation risk.`;
     case 'Yield':
-      return `Deposit ${money(100)}–${money(500)} into ${p.name}'s highest-TVL vault on ${chain} and leave it earning: the deposit is one approval plus one transaction, roughly $2–$8 in gas, and the position starts accruing yield within the same block.`;
+    case 'Yield Aggregator':
+      return variant === 0
+        ? `Deposit ${amt} into ${p.name}'s highest-TVL vault and keep the vault shares in the same wallet: the shares are the farming position, so do not sell or move them between wallets.`
+        : `Split ${amt} across ${p.name}'s two largest vaults rather than one: two live positions diversify a vault-level pause and both accrue the same points.`;
     case 'RWA':
-      return `Buy ${money(100)}–${money(500)} of ${p.name}'s tokenised asset on ${chain} and hold it in your own wallet: the purchase is a single transaction, roughly $2–$8 in gas, and holding the asset on-chain is itself the farming position.`;
+      return `Buy ${amt} of ${p.name}'s tokenised asset and hold it in your own wallet: the purchase is a single transaction, and holding the asset on-chain is itself the farming position.`;
     case 'Derivatives':
     case 'Perps':
-      return `Open a small ${money(50)}–${money(200)} perpetual position on ${p.name} on ${chain} with low leverage and a stop in place: opening costs one transaction, roughly $2–$8 in gas, and close it after a few days rather than leaving it open indefinitely.`;
+      return variant === 0
+        ? `Open a ${money(50)}–${money(200)} perpetual position on ${p.name} at low leverage (3x or less) with a stop set, trade it for a few days of real volume, then close it rather than leaving it open indefinitely.`
+        : `Trade ${money(50)}–${money(200)} of perpetual volume on ${p.name} across two sessions a few days apart, low leverage throughout: session count and volume are what perps points programs usually weigh.`;
     case 'CDP':
-      return `Lock ${money(200)}–${money(1000)} of collateral in ${p.name} on ${chain} to mint its stablecoin, then use a little of the minted amount: minting takes one approval plus one transaction, roughly $2–$8 in gas, and 5–10 minutes.`;
+      return `Lock ${amt} of collateral in ${p.name} to mint its stablecoin at a conservative ratio, then use a little of the minted amount in the protocol's own markets so both the vault and the stablecoin balance register.`;
+    case 'Risk Curators':
+    case 'Onchain Capital Allocator':
+      return variant === 0
+        ? `Deposit ${amt} into the largest vault ${p.name} curates and keep the shares: curator vault deposits are the balance a launch snapshot would read, so size and holding time both matter.`
+        : `Allocate ${amt} to a ${p.name}-curated vault on its main market and leave it untouched: curated-vault TVL is the curator's own scoreboard, and steady deposits are the signal.`;
+    case 'Basis Trading':
+      return `Open a ${amt} basis position on ${p.name} (long the asset, short the perpetual, or the vault that does both) and leave the hedge in place: an open basis position is a balance the protocol can snapshot.`;
+    case 'Chain':
+      return `Bridge ${amt} to ${p.name} and make real transactions there every week — a swap, a transfer, a contract call: for a chain, distinct active addresses and transaction count are the farming signal.`;
     default:
-      return `Use ${p.name}'s main product on ${chain} with ${money(100)}–${money(500)}: one real interaction costs a single transaction, roughly $1–$5 in gas, and 5–10 minutes, and doing it again on a different week counts as a second touch.`;
+      return variant === 0
+        ? `Use ${p.name}'s main product with ${amt}: one real, completed interaction — not a page view — is what registers an address as a user.`
+        : `Complete ${p.name}'s primary flow once end to end with ${amt} behind it: a finished flow (deposit settled, trade closed, position open) counts; an abandoned one does not.`;
   }
 }
 
-/** Six concrete steps, each with a cost and a time, built from the protocol's own fields. */
-function farmSteps(p: Protocol): string[] {
+interface FarmStep { text: string; cost: string; time: string }
+
+/**
+ * Seven concrete steps per protocol, each with its own cost and time, built
+ * from the protocol's category, chains, TVL tier and age — the plan differs
+ * between protocols because their fields differ.
+ */
+function farmPlan(p: Protocol, years: number | null): FarmStep[] {
   const chain = chainOf(p);
+  const gas = gasClass(chain);
+  const cap = capitalTier(p.tvl_usd);
+  const v = slugHash(p.slug) % 2;
+  const holdDays = years === null ? 45 : years < 0.5 ? 30 : years < 1.5 ? 45 : years < 3 ? 60 : 90;
+  const weeks = years === null ? 6 : years < 1 ? 8 : 6;
+  const multi = p.chains.length > 1
+    ? `Because ${p.name} runs on ${p.chains.length} chains, make the second touch on ${p.chains[1]} instead of repeating the first chain: a second chain touched is a second signal, and the bridge over doubles as another interaction.`
+    : `Repeat the core action on a different market or pair inside ${p.name} the following week: a second distinct interaction counts separately from the first in most activity snapshots.`;
   return [
-    `Move ${money(200)}–${money(1000)} of stablecoins to ${chain} using the chain's official bridge; budget $2–$10 in gas and 10–30 minutes for the transfer to finalise, and keep a little native gas token aside for later transactions.`,
-    coreStep(p),
-    `Repeat the core action at least once a week for 4–8 weeks: each repeat costs one transaction, roughly $1–$5 in gas on ${chain}, and 5–15 minutes of your time; steady repeat use is what most farming snapshots reward.`,
-    `Check ${p.name}'s points, quests or leaderboard page every week and finish any free task it lists; a task usually takes 5–20 minutes, costs nothing but a signature, and keeps your address on its activity list.`,
-    `Leave the position open for at least 30–90 days without withdrawing it: closing early can reset time-weighted snapshots, and an open position costs nothing to hold beyond the gas you already paid.`,
-    `If ${p.name} launches a token, claim only through its official app and announcements; claiming usually takes one transaction, $1–$10 in gas, and a few minutes, and never sign a claim link sent to you by DM or email.`,
+    {
+      text: v === 0
+        ? `Set up one fresh wallet that holds only the funds you plan to farm ${p.name} with, and keep its seed phrase offline; never farm from a wallet that holds assets you cannot afford to lose.`
+        : `Use a dedicated wallet for ${p.name} that you use for nothing else, so its activity history is clean and its balances are exactly the farming position.`,
+      cost: 'no fee; the first transaction out of it costs gas',
+      time: '5 minutes',
+    },
+    {
+      text: `Move ${money(cap.lo)}–${money(cap.hi)} of stablecoins to ${chain} through the chain's official bridge or a canonical on-ramp, and keep a little of the native gas token aside for every later step.`,
+      cost: `${gas.bridge} in bridge and gas fees`,
+      time: '10–30 minutes for the transfer to finalise',
+    },
+    {
+      text: coreAction(p, cap, v),
+      cost: `${money(cap.lo)}–${money(cap.hi)} of capital in the position, plus ${gas.tx} in ${gas.label}`,
+      time: '10–20 minutes to set up',
+    },
+    {
+      text: multi,
+      cost: `${gas.tx} in ${gas.label} per extra transaction`,
+      time: '5–15 minutes',
+    },
+    {
+      text: `Keep one qualifying action a week for ${weeks} weeks — a deposit, a swap, a vote or a claim of accrued yield, whichever ${p.name} counts — rather than doing everything in one day: weekly cadence is what time-weighted snapshots reward.`,
+      cost: `about ${gas.tx} in gas a week`,
+      time: `10 minutes a week for ${weeks} weeks`,
+    },
+    {
+      text: `Leave the position open for at least ${holdDays} days without withdrawing it: closing early can drop an address out of time-weighted snapshots, and an open position costs nothing to hold beyond what is already paid.`,
+      cost: `the ${money(cap.lo)}–${money(cap.hi)} stays in the position`,
+      time: `${holdDays} days holding`,
+    },
+    {
+      text: `Check ${p.name}'s own points, quests or rewards page every week, and if it launches a token, claim only through its official app and announcements — never a claim link sent by DM or email.`,
+      cost: 'checking is free; a claim is one transaction at ' + gas.tx,
+      time: '5 minutes a week to check; a few minutes to claim',
+    },
   ];
+}
+
+/** The board.json farm_steps shape: the step text with its cost and time stated in it. */
+function farmStepStrings(p: Protocol, years: number | null): string[] {
+  return farmPlan(p, years).map((s) => `${s.text} Cost: ${s.cost}. Time: ${s.time}.`);
 }
 
 // ---------------------------------------------------------------- the board
@@ -184,51 +332,47 @@ interface BoardRow {
   chains: string[];
   tvl_usd: number;
   change_7d: number | null;
+  peer_ratio: number;
+  peer_count: number;
+  growth_mult: number;
+  maturity_mult: number;
+  years_no_token: number | null;
+  watchlist: boolean;
 }
 
-function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; globalRatio: number } {
-  const ratiosByCategory = new Map<string, number[]>();
-  const allRatios: number[] = [];
-  for (const p of snapshot.protocols) {
-    if (p.mcap_usd !== null && p.tvl_usd > 0 && p.category !== null) {
-      const r = p.mcap_usd / p.tvl_usd;
-      allRatios.push(r);
-      const arr = ratiosByCategory.get(p.category) ?? [];
-      arr.push(r);
-      ratiosByCategory.set(p.category, arr);
-    }
-  }
-  const globalRatio = clamp(median(allRatios), 0.02, 5);
-
+function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; stats: PeerStats } {
+  const stats = peerStats(snapshot);
+  const watch = new Set(snapshot.watchlist);
   const candidates = snapshot.protocols.filter((p) => recordsNoToken(p) && !isProductOfAnother(p));
-  const scored = candidates.map((p) => ({ p, value: impliedValue(p, snapshot.as_of, ratiosByCategory, globalRatio) }));
+  // The value is computed FROM the rounded components the dashboard shows, so
+  // the page's recomputation of a row lands on the board's number exactly.
+  const scored = candidates.map((p) => {
+    const b = impliedValue(p, snapshot.as_of, stats);
+    const ratio = Math.round(b.ratio * 10000) / 10000;
+    const growthMult = Math.round(b.growthMult * 1000) / 1000;
+    const maturityMult = Math.round(b.maturityMult * 1000) / 1000;
+    const value = Math.max(1, Math.round(p.tvl_usd * ratio * growthMult * maturityMult));
+    return { p, b, ratio, growthMult, maturityMult, value };
+  });
   scored.sort((a, b) => (b.value - a.value) || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
-
-  const picked = scored.slice(0, BOARD_ROWS);
-  const pickedSlugs = new Set(picked.map((s) => s.p.slug));
-  for (const slug of snapshot.watchlist) {
-    if (!pickedSlugs.has(slug)) {
-      const p = snapshot.protocols.find((x) => x.slug === slug);
-      if (p !== undefined) {
-        picked.push({ p, value: impliedValue(p, snapshot.as_of, ratiosByCategory, globalRatio) });
-        pickedSlugs.add(slug);
-      }
-    }
-  }
-  picked.sort((a, b) => (b.value - a.value) || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
-
-  const rows: BoardRow[] = picked.map((s, i) => ({
+  const rows: BoardRow[] = scored.map((s, i) => ({
     slug: s.p.slug,
     name: s.p.name,
     rank: i + 1,
     implied_value_usd: s.value,
-    farm_steps: farmSteps(s.p),
+    farm_steps: farmStepStrings(s.p, s.b.years),
     category: s.p.category,
     chains: s.p.chains,
     tvl_usd: s.p.tvl_usd,
     change_7d: s.p.change_7d,
+    peer_ratio: s.ratio,
+    peer_count: s.b.peers,
+    growth_mult: s.growthMult,
+    maturity_mult: s.maturityMult,
+    years_no_token: s.b.years === null ? null : Math.round(s.b.years * 100) / 100,
+    watchlist: watch.has(s.p.slug),
   }));
-  return { rows, globalRatio };
+  return { rows, stats };
 }
 
 /** The gate's own shape checks, run before anything is written. */
@@ -261,26 +405,73 @@ function boardIssue(rows: BoardRow[], snapshot: Snapshot): string | null {
   return null;
 }
 
+// ---------------------------------------------------------------- dashboard data
+
+/** The dashboard's data file, written beside dashboard/ at /output/data.js. */
+function dataScript(snapshot: Snapshot, rows: BoardRow[], stats: PeerStats): string {
+  const bySlug = new Map(snapshot.protocols.map((p) => [p.slug, p]));
+  const full = rows.map((r) => {
+    const p = bySlug.get(r.slug)!;
+    return {
+      slug: r.slug, name: r.name, rank: r.rank, value: r.implied_value_usd,
+      tvl: r.tvl_usd, chg: r.change_7d, cat: r.category, chains: r.chains,
+      ratio: r.peer_ratio, peers: r.peer_count, gm: r.growth_mult, mm: r.maturity_mult,
+      years: r.years_no_token, wl: r.watchlist, listed: p.listed_at,
+      steps: farmPlan(p, r.years_no_token).map((s) => [s.text, s.cost, s.time]),
+    };
+  });
+  const live = snapshot.protocols
+    .filter((p) => p.mcap_usd !== null && p.tvl_usd > 0)
+    .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0))
+    .slice(0, 80)
+    .map((p) => ({
+      name: p.name, symbol: p.symbol, cat: p.category, tvl: p.tvl_usd,
+      mcap: p.mcap_usd, ratio: Math.round(((p.mcap_usd ?? 0) / p.tvl_usd) * 10000) / 10000,
+      chains: p.chains.slice(0, 3),
+    }));
+  const cats: Record<string, { peers: number; median: number; pre: number }> = {};
+  for (const [cat, ratios] of stats.byCategory) {
+    cats[cat] = { peers: ratios.length, median: Math.round(clamp(median(ratios), 0.02, 5) * 10000) / 10000, pre: 0 };
+  }
+  for (const r of rows) {
+    if (r.category !== null) {
+      if (cats[r.category] === undefined) cats[r.category] = { peers: 0, median: 0, pre: 0 };
+      cats[r.category]!.pre += 1;
+    }
+  }
+  const early = rows.filter((r) => r.tvl_usd < snapshot.floor_usd).length;
+  const meta = {
+    asOf: snapshot.as_of, floor: snapshot.floor_usd, model: MODEL_VERSION,
+    protocols: snapshot.protocols.length,
+    noToken: snapshot.protocols.filter(recordsNoToken).length,
+    scored: rows.length, early, watchlist: snapshot.watchlist.length,
+    liveSetAside: stats.liveCount,
+    globalRatio: Math.round(stats.globalMedian * 10000) / 10000,
+  };
+  return `window.RADAR = ${JSON.stringify({ meta, rows: full, live, cats })};${NL}`;
+}
+
 // ---------------------------------------------------------------- output
 
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input${NL}`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const { rows, globalRatio } = buildBoard(snapshot);
+const { rows, stats } = buildBoard(snapshot);
 const issue = boardIssue(rows, snapshot);
 if (issue !== null) {
-  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}${NL}`);
   process.exit(1);
 }
 
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows })}\n`);
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows })}${NL}`);
+writeFileSync(join(out, 'data.js'), dataScript(snapshot, rows, stats));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
@@ -296,9 +487,9 @@ function copyFiles(from: string, to: string): string[] {
     copyFileSync(path, dest);
     // The grader mounts the repository with every file at mode 0444, and
     // copyFileSync keeps the source mode: a copy left read-only cannot be
-    // written over afterwards (the app.js injection below does exactly that),
-    // and the run dies with EACCES. Normalise each copy to a plain writable,
-    // world-readable file before anything writes over it.
+    // written over afterwards, and the run dies with EACCES. Normalise each
+    // copy to a plain writable, world-readable file before anything writes
+    // over it. (Kept from the repair that got this entry scored.)
     chmodSync(dest, 0o644);
     copied.push(name);
   }
@@ -308,29 +499,15 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 if (shots.length < 3) {
-  process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
+  process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view${NL}`);
   process.exit(1);
 }
 for (const name of shots) {
   if (!IMAGE_NAME.test(name)) {
-    process.stderr.write(`token radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
+    process.stderr.write(`token radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters${NL}`);
     process.exit(1);
   }
 }
-
-// The dashboard reads its rows from app.js: inject the compact board beside the code.
-const appPath = join(out, 'dashboard', 'app.js');
-const appSource = readFileSync(appPath, 'utf8');
-const compact = rows.map((r) => [r.slug, r.name, r.rank, r.implied_value_usd, r.category, r.chains.slice(0, 3), r.tvl_usd, r.change_7d]);
-const placeholder = '/*ROWS*/[]';
-if (!appSource.includes(placeholder)) {
-  process.stderr.write('token radar: dashboard/app.js has no /*ROWS*/[] placeholder for the board data\n');
-  process.exit(1);
-}
-const injected = appSource.replace(placeholder, JSON.stringify(compact));
-const metaPlaceholder = '/*META*/{}';
-const meta = { asOf: snapshot.as_of, rows: rows.length, globalRatio: Math.round(globalRatio * 1000) / 1000 };
-writeFileSync(appPath, injected.includes(metaPlaceholder) ? injected.replace(metaPlaceholder, JSON.stringify(meta)) : injected);
 
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
@@ -352,6 +529,6 @@ function normaliseModes(dir: string): void {
 normaliseModes(out);
 
 process.stdout.write(
-  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${rows.length} rows scored\n` +
-    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${rows.length} rows scored${NL}` +
+    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} and ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}${NL}`,
 );
