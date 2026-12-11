@@ -5,7 +5,7 @@
 [![reward](https://make.fun/badge/token-radar-01/mikeytenji/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01)
 
 Entry for the make.fun bounty "Build the best token launch radar"
-(https://make.fun/bounty/token-radar-01), model radar-3.
+(https://make.fun/bounty/token-radar-01), model radar-4.
 
 `main.ts` (Node 22, standard library only) reads the sealed DefiLlama snapshot
 at `/input/snapshot.json`, ranks every rankable pre-token protocol by an implied
