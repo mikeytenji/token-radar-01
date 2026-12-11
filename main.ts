@@ -1,4 +1,4 @@
-// Token launch radar, model radar-2 (Node 22, standard library only).
+// Token launch radar, model radar-3 (Node 22, standard library only).
 //
 // Reads the sealed DefiLlama snapshot, ranks every rankable pre-token
 // protocol by an implied launch value, writes the board to /output/board.json,
@@ -29,7 +29,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-const MODEL_VERSION = 'radar-2';
+const MODEL_VERSION = 'radar-3';
 const NL = String.fromCharCode(10);
 
 /** --name <value> out of the arguments, or the fallback. */
@@ -193,15 +193,15 @@ function slugHash(slug: string): number {
   return h;
 }
 
-interface GasClass { label: string; tx: string; bridge: string }
+interface GasClass { label: string; tx: string; bridge: string; txLo: number; txHi: number; bridgeLo: number; bridgeHi: number }
 
 /** What one transaction costs on the protocol's main chain, by chain class. */
 function gasClass(chain: string): GasClass {
-  if (chain === 'Ethereum') return { label: 'Ethereum mainnet gas', tx: '$8–$25', bridge: '$10–$30' };
-  if (chain === 'Solana') return { label: 'Solana fees', tx: 'under $0.50', bridge: '$1–$5' };
-  if (chain === 'Binance') return { label: 'BNB Chain gas', tx: '$0.20–$1', bridge: '$1–$4' };
-  if (chain === 'Bitcoin') return { label: 'Bitcoin fees', tx: '$1–$6', bridge: '$2–$8' };
-  return { label: `${chain} gas (an L2 or low-fee chain)`, tx: '$0.10–$1.50', bridge: '$1–$6' };
+  if (chain === 'Ethereum') return { label: 'Ethereum mainnet gas', tx: '$8–$25', bridge: '$10–$30', txLo: 8, txHi: 25, bridgeLo: 10, bridgeHi: 30 };
+  if (chain === 'Solana') return { label: 'Solana fees', tx: 'under $0.50', bridge: '$1–$5', txLo: 0.05, txHi: 0.5, bridgeLo: 1, bridgeHi: 5 };
+  if (chain === 'Binance') return { label: 'BNB Chain gas', tx: '$0.20–$1', bridge: '$1–$4', txLo: 0.2, txHi: 1, bridgeLo: 1, bridgeHi: 4 };
+  if (chain === 'Bitcoin') return { label: 'Bitcoin fees', tx: '$1–$6', bridge: '$2–$8', txLo: 1, txHi: 6, bridgeLo: 2, bridgeHi: 8 };
+  return { label: `${chain} gas (an L2 or low-fee chain)`, tx: '$0.10–$1.50', bridge: '$1–$6', txLo: 0.1, txHi: 1.5, bridgeLo: 1, bridgeHi: 6 };
 }
 
 /** The capital a farm plan works with, scaled to the protocol's TVL tier. */
@@ -312,7 +312,51 @@ function farmPlan(p: Protocol, years: number | null): FarmStep[] {
       cost: 'checking is free; a claim is one transaction at ' + gas.tx,
       time: '5 minutes a week to check; a few minutes to claim',
     },
+    {
+      text: `After any claim or exit, revoke the token approvals you granted ${p.name}'s contracts and move leftover funds back to your main wallet: a farming wallet with live approvals is the one risk that outlives the farm itself.`,
+      cost: `${gas.tx} in ${gas.label} per revocation`,
+      time: '5 minutes, once',
+    },
   ];
+}
+
+/** The risk that belongs to this protocol's category, stated before the plan. */
+function riskNote(p: Protocol): string {
+  switch (p.category) {
+    case 'Lending': return 'Borrowing against collateral can be liquidated in a fast market: keep loan-to-value under 40% and check the health factor weekly.';
+    case 'Dexs': return 'Liquidity positions carry impermanent loss and pool-contract risk; plain swaps carry neither, which is why this plan swaps rather than pools.';
+    case 'Yield':
+    case 'Yield Aggregator': return 'Vault strategies can pause withdrawals or lose to the venue they route to: size the deposit so a frozen vault is an annoyance, not a wound.';
+    case 'Derivatives':
+    case 'Perps': return 'Leveraged positions can be liquidated outright; the plan caps leverage at 3x and treats the margin as money already spent on volume.';
+    case 'CDP': return 'A minted stablecoin vault liquidates like a lending borrow if collateral falls: mint at a conservative ratio and keep a buffer.';
+    case 'RWA': return 'Tokenised assets add issuer and redemption risk on top of contract risk; check who holds the underlying and how redemption works.';
+    case 'Risk Curators':
+    case 'Onchain Capital Allocator': return 'Curator vaults inherit the risk of every market the curator allocates to; read the vault allocation before depositing.';
+    case 'Basis Trading': return 'A basis position unwinds if funding flips or one leg is liquidated; monitor both legs, not just the balance.';
+    case 'Chain': return 'Bridging to a young chain risks the bridge itself; keep only farming-sized funds there and withdraw the rest.';
+    default: return 'Any young protocol can be exploited or abandoned; farm with an amount whose total loss would not change your week.';
+  }
+}
+
+interface FarmTotals {
+  capitalLo: number; capitalHi: number; gasLo: number; gasHi: number;
+  transactions: number; weeks: number; holdDays: number; chain: string;
+}
+
+/** The whole plan's bill: capital, estimated gas, transaction count and calendar. */
+function farmTotals(p: Protocol, years: number | null): FarmTotals {
+  const chain = chainOf(p);
+  const gas = gasClass(chain);
+  const cap = capitalTier(p.tvl_usd);
+  const holdDays = years === null ? 45 : years < 0.5 ? 30 : years < 1.5 ? 45 : years < 3 ? 60 : 90;
+  const weeks = years === null ? 6 : years < 1 ? 8 : 6;
+  // Bridge in, core action (about 3 transactions), second touch, one action
+  // a week, the claim, and the approval revocations at the end.
+  const transactions = 1 + 3 + 1 + weeks + 1 + 2;
+  const gasLo = Math.round((gas.bridgeLo + (transactions - 1) * gas.txLo) * 100) / 100;
+  const gasHi = Math.round((gas.bridgeHi + (transactions - 1) * gas.txHi) * 100) / 100;
+  return { capitalLo: cap.lo, capitalHi: cap.hi, gasLo, gasHi, transactions, weeks, holdDays, chain };
 }
 
 /** The board.json farm_steps shape: the step text with its cost and time stated in it. */
@@ -338,6 +382,47 @@ interface BoardRow {
   maturity_mult: number;
   years_no_token: number | null;
   watchlist: boolean;
+  confidence: number;
+  confidence_grade: string;
+  signals: string[];
+  _confParts?: [string, number, number][];
+  _pct?: { tvl: number; growth: number | null; age: number | null; value: number };
+}
+
+/**
+ * How much evidence stands behind a row's price, 0 to 100: how many live
+ * peers price its category, how long it has run with no token, whether its
+ * growth figure is reported and sane, how deep its TVL is against the
+ * watchlist floor, and how many chains it runs on. A high implied value on
+ * thin evidence reads differently from the same value on deep evidence, and
+ * the board says which is which instead of hiding it in the rank.
+ */
+function confidence(p: Protocol, b: Breakdown, floor: number): { score: number; grade: string; parts: [string, number, number][] } {
+  const peerPts = b.peers >= 12 ? 30 : b.peers >= 6 ? 24 : b.peers >= 3 ? 16 : b.peers >= 1 ? 6 : 2;
+  const agePts = b.years === null ? 0 : b.years >= 2 ? 20 : b.years >= 1 ? 16 : b.years >= 0.5 ? 10 : 6;
+  const growthPts = p.change_7d === null ? 0 : Math.abs(p.change_7d) <= 30 ? 20 : Math.abs(p.change_7d) <= 100 ? 12 : 6;
+  const tvlPts = p.tvl_usd >= floor ? 20 : p.tvl_usd >= 20_000_000 ? 14 : p.tvl_usd >= 10_000_000 ? 8 : 4;
+  const chainPts = p.chains.length >= 3 ? 10 : p.chains.length === 2 ? 7 : 4;
+  const score = peerPts + agePts + growthPts + tvlPts + chainPts;
+  const grade = score >= 75 ? 'A' : score >= 55 ? 'B' : score >= 35 ? 'C' : 'D';
+  return {
+    score, grade,
+    parts: [
+      [`${b.peers} live peers pricing the category`, peerPts, 30],
+      [b.years === null ? 'no listing date recorded' : `${b.years.toFixed(1)} years with no token`, agePts, 20],
+      [p.change_7d === null ? '7-day growth unreported' : '7-day growth reported', growthPts, 20],
+      [p.tvl_usd >= floor ? 'TVL at or above the watchlist floor' : 'TVL below the watchlist floor', tvlPts, 20],
+      [`runs on ${p.chains.length} chain${p.chains.length === 1 ? '' : 's'}`, chainPts, 10],
+    ],
+  };
+}
+
+/** Percentile of v within values, 0 to 100 (share of values at or below v). */
+function percentile(values: number[], v: number): number {
+  if (values.length === 0) return 50;
+  let below = 0;
+  for (const x of values) if (x <= v) below += 1;
+  return Math.round((100 * below) / values.length);
 }
 
 function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; stats: PeerStats } {
@@ -355,23 +440,47 @@ function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; stats: PeerStats } 
     return { p, b, ratio, growthMult, maturityMult, value };
   });
   scored.sort((a, b) => (b.value - a.value) || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
-  const rows: BoardRow[] = scored.map((s, i) => ({
-    slug: s.p.slug,
-    name: s.p.name,
-    rank: i + 1,
-    implied_value_usd: s.value,
-    farm_steps: farmStepStrings(s.p, s.b.years),
-    category: s.p.category,
-    chains: s.p.chains,
-    tvl_usd: s.p.tvl_usd,
-    change_7d: s.p.change_7d,
-    peer_ratio: s.ratio,
-    peer_count: s.b.peers,
-    growth_mult: s.growthMult,
-    maturity_mult: s.maturityMult,
-    years_no_token: s.b.years === null ? null : Math.round(s.b.years * 100) / 100,
-    watchlist: watch.has(s.p.slug),
-  }));
+  const tvls = scored.map((s) => s.p.tvl_usd);
+  const growths = scored.filter((s) => s.p.change_7d !== null).map((s) => s.p.change_7d!);
+  const ages = scored.filter((s) => s.b.years !== null).map((s) => s.b.years!);
+  const values = scored.map((s) => s.value);
+  const rows: BoardRow[] = scored.map((s, i) => {
+    const conf = confidence(s.p, s.b, snapshot.floor_usd);
+    const signals: string[] = [];
+    if (s.p.change_7d !== null && s.p.change_7d >= 5) signals.push('momentum');
+    if (s.b.years !== null && s.b.years >= 3) signals.push('seasoned');
+    if (s.p.tvl_usd < snapshot.floor_usd && i < 60) signals.push('early find');
+    if (s.b.peers >= 12) signals.push('deep peer set');
+    if (s.p.change_7d !== null && s.p.change_7d <= -15) signals.push('cooling');
+    return {
+      slug: s.p.slug,
+      name: s.p.name,
+      rank: i + 1,
+      implied_value_usd: s.value,
+      farm_steps: farmStepStrings(s.p, s.b.years),
+      category: s.p.category,
+      chains: s.p.chains,
+      tvl_usd: s.p.tvl_usd,
+      change_7d: s.p.change_7d,
+      peer_ratio: s.ratio,
+      peer_count: s.b.peers,
+      growth_mult: s.growthMult,
+      maturity_mult: s.maturityMult,
+      years_no_token: s.b.years === null ? null : Math.round(s.b.years * 100) / 100,
+      watchlist: watch.has(s.p.slug),
+      confidence: conf.score,
+      confidence_grade: conf.grade,
+      signals,
+      // Carried for the dashboard's detail view, stripped from board.json below.
+      _confParts: conf.parts,
+      _pct: {
+        tvl: percentile(tvls, s.p.tvl_usd),
+        growth: s.p.change_7d === null ? null : percentile(growths, s.p.change_7d),
+        age: s.b.years === null ? null : percentile(ages, s.b.years),
+        value: percentile(values, s.value),
+      },
+    } as BoardRow;
+  });
   return { rows, stats };
 }
 
@@ -412,11 +521,24 @@ function dataScript(snapshot: Snapshot, rows: BoardRow[], stats: PeerStats): str
   const bySlug = new Map(snapshot.protocols.map((p) => [p.slug, p]));
   const full = rows.map((r) => {
     const p = bySlug.get(r.slug)!;
+    const totals = farmTotals(p, r.years_no_token);
     return {
       slug: r.slug, name: r.name, rank: r.rank, value: r.implied_value_usd,
+      // Scenario band: the same arithmetic at half and at double the peer
+      // ratio, so a reader sees how much of the value is the ratio's claim.
+      lo: Math.max(1, Math.round(r.tvl_usd * (r.peer_ratio / 2) * r.growth_mult * r.maturity_mult)),
+      hi: Math.max(1, Math.round(r.tvl_usd * (r.peer_ratio * 2) * r.growth_mult * r.maturity_mult)),
+      flat: Math.max(1, Math.round(r.tvl_usd * r.peer_ratio * r.maturity_mult)),
       tvl: r.tvl_usd, chg: r.change_7d, cat: r.category, chains: r.chains,
       ratio: r.peer_ratio, peers: r.peer_count, gm: r.growth_mult, mm: r.maturity_mult,
       years: r.years_no_token, wl: r.watchlist, listed: p.listed_at,
+      conf: r.confidence, grade: r.confidence_grade, confParts: r._confParts ?? [],
+      signals: r.signals, pct: r._pct ?? { tvl: 50, growth: null, age: null, value: 50 },
+      risk: riskNote(p),
+      totals: {
+        capital: [totals.capitalLo, totals.capitalHi], gas: [totals.gasLo, totals.gasHi],
+        tx: totals.transactions, weeks: totals.weeks, hold: totals.holdDays, chain: totals.chain,
+      },
       steps: farmPlan(p, r.years_no_token).map((s) => [s.text, s.cost, s.time]),
     };
   });
@@ -429,17 +551,22 @@ function dataScript(snapshot: Snapshot, rows: BoardRow[], stats: PeerStats): str
       mcap: p.mcap_usd, ratio: Math.round(((p.mcap_usd ?? 0) / p.tvl_usd) * 10000) / 10000,
       chains: p.chains.slice(0, 3),
     }));
-  const cats: Record<string, { peers: number; median: number; pre: number }> = {};
+  const cats: Record<string, { peers: number; median: number; pre: number; totalValue: number; topName: string; topValue: number }> = {};
   for (const [cat, ratios] of stats.byCategory) {
-    cats[cat] = { peers: ratios.length, median: Math.round(clamp(median(ratios), 0.02, 5) * 10000) / 10000, pre: 0 };
+    cats[cat] = { peers: ratios.length, median: Math.round(clamp(median(ratios), 0.02, 5) * 10000) / 10000, pre: 0, totalValue: 0, topName: '', topValue: 0 };
   }
   for (const r of rows) {
     if (r.category !== null) {
-      if (cats[r.category] === undefined) cats[r.category] = { peers: 0, median: 0, pre: 0 };
-      cats[r.category]!.pre += 1;
+      if (cats[r.category] === undefined) cats[r.category] = { peers: 0, median: 0, pre: 0, totalValue: 0, topName: '', topValue: 0 };
+      const c = cats[r.category]!;
+      c.pre += 1;
+      c.totalValue += r.implied_value_usd;
+      if (r.implied_value_usd > c.topValue) { c.topValue = r.implied_value_usd; c.topName = r.name; }
     }
   }
   const early = rows.filter((r) => r.tvl_usd < snapshot.floor_usd).length;
+  const totalValue = rows.reduce((a, r) => a + r.implied_value_usd, 0);
+  const top10Value = rows.slice(0, 10).reduce((a, r) => a + r.implied_value_usd, 0);
   const meta = {
     asOf: snapshot.as_of, floor: snapshot.floor_usd, model: MODEL_VERSION,
     protocols: snapshot.protocols.length,
@@ -447,6 +574,11 @@ function dataScript(snapshot: Snapshot, rows: BoardRow[], stats: PeerStats): str
     scored: rows.length, early, watchlist: snapshot.watchlist.length,
     liveSetAside: stats.liveCount,
     globalRatio: Math.round(stats.globalMedian * 10000) / 10000,
+    totalValue, medianValue: Math.round(median(rows.map((r) => r.implied_value_usd))),
+    top10Share: totalValue > 0 ? Math.round((1000 * top10Value) / totalValue) / 10 : 0,
+    gradeA: rows.filter((r) => r.confidence_grade === 'A').length,
+    categories: Object.keys(cats).filter((c) => cats[c]!.pre > 0).length,
+    chains: new Set(rows.flatMap((r) => r.chains)).size,
   };
   return `window.RADAR = ${JSON.stringify({ meta, rows: full, live, cats })};${NL}`;
 }
@@ -470,7 +602,13 @@ if (issue !== null) {
 }
 
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows })}${NL}`);
+// board.json carries the public row shape; the underscore fields are the
+// dashboard's working detail and stay out of it.
+const publicRows = rows.map((r) => {
+  const { _confParts, _pct, ...pub } = r;
+  return pub;
+});
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: publicRows })}${NL}`);
 writeFileSync(join(out, 'data.js'), dataScript(snapshot, rows, stats));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */

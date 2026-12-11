@@ -9,24 +9,60 @@
 <body>
 <header class="topbar">
   <span class="brand"><span class="dot"></span> Token Launch Radar</span>
+  <span class="coverage" id="coverage"></span>
   <span class="topmeta">Snapshot <span id="asof"></span> · DefiLlama protocol index · model <span id="model"></span></span>
 </header>
 <main>
   <section class="hero">
     <div class="hero-text">
       <h1>Which pre-token protocol is worth farming next?</h1>
-      <p>Every protocol in the snapshot that records no token — and is not a wrapped, staked or bridged
-      product of one that trades — is priced by the market's own arithmetic: its TVL times the
-      market-cap-to-TVL ratio its live-token peers actually trade at, lifted by its seven-day growth
-      and by how long it has run with no token. Pick a row for the full arithmetic and its farm plan.</p>
+      <p>Every protocol that records no token — and is not a wrapped, staked or bridged product of one
+      that trades — is priced by the market's own arithmetic: TVL × the market-cap-to-TVL ratio its
+      live-token peers trade at, lifted by 7-day growth and by how long it has run with no token.
+      Each row carries a confidence grade and a scenario band, so a big number on thin evidence
+      never reads like one on deep evidence. Pick a row for the arithmetic and its farm plan.</p>
     </div>
-    <dl class="stats" id="stats"></dl>
+    <div class="kpis" id="stats"></div>
+  </section>
+
+  <section class="charts" aria-label="The board at a glance">
+    <figure class="chartcard">
+      <figcaption><strong>TVL against 7-day growth</strong> <span id="scatterNote"></span></figcaption>
+      <div id="scatter"></div>
+      <p class="chartnote">One dot per shown protocol. Gold ring = watchlist; colour = confidence grade.</p>
+    </figure>
+    <figure class="chartcard">
+      <figcaption><strong>Implied value, distributed</strong> <span id="histNote"></span></figcaption>
+      <div id="hist"></div>
+      <p class="chartnote">Most launches price in the millions; the $100M+ handful holds the total.</p>
+    </figure>
+    <figure class="chartcard">
+      <figcaption><strong>Where the value sits, by category</strong> <span id="catNote"></span></figcaption>
+      <div id="catbars"></div>
+      <p class="chartnote">Priced by each category's own live peers, never by name.</p>
+    </figure>
   </section>
 
   <section class="controls" aria-label="Filters">
     <label>Search <input id="q" type="search" placeholder="name, category or chain"></label>
     <label>Category <select id="cat"><option value="">All categories</option></select></label>
     <label>Chain <select id="chain"><option value="">All chains</option></select></label>
+    <label>Confidence <select id="conf">
+      <option value="">Any grade</option><option value="A">A — deep evidence</option>
+      <option value="B">B</option><option value="C">C</option><option value="D">D — thin evidence</option>
+    </select></label>
+    <label>Signal <select id="signal">
+      <option value="">Any signal</option><option value="momentum">Momentum (7d ≥ +5%)</option>
+      <option value="seasoned">Seasoned (3y+ no token)</option>
+      <option value="early find">Early find (below floor, top 60)</option>
+      <option value="deep peer set">Deep peer set (12+ peers)</option>
+      <option value="cooling">Cooling (7d ≤ −15%)</option>
+    </select></label>
+    <label>Minimum TVL <select id="mintvl">
+      <option value="0">No minimum</option><option value="10000000">$10M</option>
+      <option value="25000000">$25M</option><option value="50000000">$50M (the floor)</option>
+      <option value="100000000">$100M</option><option value="500000000">$500M</option>
+    </select></label>
     <span class="toggle" role="group" aria-label="Token status">
       <button id="viewPre" class="on" type="button">Pre-token board</button>
       <button id="viewLive" type="button">Live tokens (the peer set)</button>
@@ -35,6 +71,7 @@
     <label>Sort <select id="sort">
       <option value="rank">Rank (implied value)</option>
       <option value="value">Implied value</option>
+      <option value="conf">Confidence</option>
       <option value="tvl">TVL</option>
       <option value="growth">7-day growth</option>
       <option value="age">Age with no token</option>
@@ -47,15 +84,18 @@
   <section id="boardWrap">
     <table id="board">
       <thead><tr>
-        <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th>Chains</th>
+        <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th>Signals</th><th>Chains</th>
         <th data-sort="tvl" class="num">TVL</th><th data-sort="growth" class="num">7d</th>
         <th data-sort="age" class="num">Age, no token</th><th data-sort="ratio" class="num">Peer ratio</th>
-        <th data-sort="value" class="num">Implied value</th><th>Status</th>
+        <th data-sort="conf" class="num">Confidence</th>
+        <th data-sort="value" class="num">Implied value · scenario band</th><th>Status</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <p class="tablenote">Peer ratio = the median market-cap-to-TVL of the category's live-token peers, shrunk toward the
-    snapshot-wide median when a category has few peers; the count of peers is in the detail view. Implied value is this
+    snapshot-wide median when a category has few peers; the peer count rides under the ratio. The scenario band is the
+    same arithmetic at half and at double the peer ratio. Confidence grades the evidence behind the price — peer depth,
+    age, reported growth, TVL against the floor, chain spread — not the size of the number. Implied value is this
     model's estimate of a launch, not a price and not a promise that a token will exist.</p>
   </section>
 
@@ -63,7 +103,8 @@
     <h2 class="livehead">Live tokens — set aside, and used as the pricing peers</h2>
     <p class="tablenote">These protocols already have a token that trades, so they are not farm targets for a launch.
     They are shown because they price the board: each category's peer ratio is the median of these protocols'
-    market-cap-to-TVL. Top 80 by market cap.</p>
+    market-cap-to-TVL, winsorised so one token business cannot drag a category. Top 80 by market cap.
+    The separation is the point: nothing on the pre-token board trades yet, and everything here does.</p>
     <table id="liveTable">
       <thead><tr><th>Protocol</th><th>Category</th><th>Chains</th>
       <th class="num">TVL</th><th class="num">Market cap</th><th class="num">Mcap / TVL</th></tr></thead>
@@ -84,6 +125,11 @@
   1 + 12% per year the protocol has run with no token, up to four years. No name is priced from a list: the same
   figures on another protocol give the same value, and the page recomputes every row from the same numbers
   board.json carries.</p>
+  <p><strong>Confidence and the scenario band.</strong> Confidence scores the evidence, not the protocol: live peers
+  pricing the category (30), years run with no token (20), a reported and sane 7-day growth figure (20), TVL against
+  the watchlist floor (20) and chain spread (10). The band under each value re-prices the row at half and at double
+  its peer ratio; the detail view adds the growth-zeroed case, so a reader can see how much of a number is TVL,
+  how much is the peer market, and how much is one good week.</p>
   <p><strong>What counts as pre-token.</strong> A row records no token — both gecko_id and symbol are null in the
   snapshot — and is not a wrapped, staked, bridged or exchange product of a token that trades. Say a protocol
   <em>records</em> no token, never that it has none: DefiLlama's record may lag a launch. The watchlist is the
