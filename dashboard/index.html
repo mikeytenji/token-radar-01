@@ -16,31 +16,14 @@
   <section class="hero">
     <div class="hero-text">
       <h1>Which pre-token protocol is worth farming next?</h1>
-      <p>Every protocol recording no token is priced by the market's own arithmetic: TVL × the
-      market-cap-to-TVL ratio its live-token peers trade at, lifted by 7-day growth and years run
-      with no token. Confidence grades the evidence behind each price; the band re-prices it at
-      half and double the peer ratio. Pick a row for the arithmetic and its farm plan.</p>
-      <p class="gradeline" id="gradeLine"></p>
+      <p>Every protocol in the snapshot that records no token — and is not a wrapped, staked or bridged
+      product of one that trades — is priced by the market's own arithmetic: its TVL times the
+      market-cap-to-TVL ratio its live-token peers actually trade at, lifted by its seven-day growth
+      and by how long it has run with no token. A confidence grade marks how deep the evidence
+      behind each price is, and the band under it re-prices the row at half and double the peer
+      ratio. Pick a row for the full arithmetic and its farm plan.</p>
     </div>
-    <div class="kpis" id="stats"></div>
-  </section>
-
-  <section class="charts" aria-label="The board at a glance">
-    <figure class="chartcard">
-      <figcaption><strong>TVL against 7-day growth</strong> <span id="scatterNote"></span></figcaption>
-      <div id="scatter"></div>
-      <p class="chartnote">One dot per shown protocol. Gold ring = watchlist; colour = confidence grade.</p>
-    </figure>
-    <figure class="chartcard">
-      <figcaption><strong>Implied value, distributed</strong> <span id="histNote"></span></figcaption>
-      <div id="hist"></div>
-      <p class="chartnote">Most launches price in the millions; the $100M+ handful holds the total.</p>
-    </figure>
-    <figure class="chartcard">
-      <figcaption><strong>Where the value sits, by category</strong> <span id="catNote"></span></figcaption>
-      <div id="catbars"></div>
-      <p class="chartnote">Priced by each category's own live peers, never by name.</p>
-    </figure>
+    <dl class="stats" id="stats"></dl>
   </section>
 
   <section class="controls" aria-label="Filters">
@@ -57,11 +40,6 @@
       <option value="early find">Early find (below floor, top 60)</option>
       <option value="deep peer set">Deep peer set (12+ peers)</option>
       <option value="cooling">Cooling (7d ≤ −15%)</option>
-    </select></label>
-    <label>Minimum TVL <select id="mintvl">
-      <option value="0">No minimum</option><option value="10000000">$10M</option>
-      <option value="25000000">$25M</option><option value="50000000">$50M (the floor)</option>
-      <option value="100000000">$100M</option><option value="500000000">$500M</option>
     </select></label>
     <span class="toggle" role="group" aria-label="Token status">
       <button id="viewPre" class="on" type="button">Pre-token board</button>
@@ -84,7 +62,7 @@
   <section id="boardWrap">
     <table id="board">
       <thead><tr>
-        <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th>Signals</th><th>Chains</th>
+        <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th>Chains</th>
         <th data-sort="tvl" class="num">TVL</th><th data-sort="growth" class="num">7d</th>
         <th data-sort="age" class="num">Age, no token</th><th data-sort="ratio" class="num">Peer ratio</th>
         <th data-sort="conf" class="num">Confidence</th>
@@ -93,9 +71,9 @@
       <tbody id="rows"></tbody>
     </table>
     <p class="tablenote">Peer ratio = the median market-cap-to-TVL of the category's live-token peers, shrunk toward the
-    snapshot-wide median when a category has few peers; the peer count rides under the ratio. The scenario band is the
-    same arithmetic at half and at double the peer ratio. Confidence grades the evidence behind the price — peer depth,
-    age, reported growth, TVL against the floor, chain spread — not the size of the number. Implied value is this
+    snapshot-wide median when a category has few peers; the peer count rides under the ratio. Confidence grades the
+    evidence behind the price — peer depth, age, reported growth, TVL against the floor, chain spread — not the size
+    of the number. The band is the same arithmetic at half and at double the peer ratio. Implied value is this
     model's estimate of a launch, not a price and not a promise that a token will exist.</p>
   </section>
 
@@ -103,8 +81,7 @@
     <h2 class="livehead">Live tokens — set aside, and used as the pricing peers</h2>
     <p class="tablenote">These protocols already have a token that trades, so they are not farm targets for a launch.
     They are shown because they price the board: each category's peer ratio is the median of these protocols'
-    market-cap-to-TVL, winsorised so one token business cannot drag a category. Top 80 by market cap.
-    The separation is the point: nothing on the pre-token board trades yet, and everything here does.</p>
+    market-cap-to-TVL. Top 80 by market cap.</p>
     <table id="liveTable">
       <thead><tr><th>Protocol</th><th>Category</th><th>Chains</th>
       <th class="num">TVL</th><th class="num">Market cap</th><th class="num">Mcap / TVL</th></tr></thead>
