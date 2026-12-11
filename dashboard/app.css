@@ -189,3 +189,79 @@ footer p { max-width: 980px; }
 #board td:nth-child(3) { min-width: 104px; }
 .crow { grid-template-columns: 168px 1fr 62px; }
 .clabel { font-size: 12.5px; }
+
+/* radar-4: one frame carries coverage, KPIs, charts and the board itself */
+.topbar { padding: 6px 24px; }
+main { padding: 2px 24px 20px; }
+.hero { gap: 18px; padding: 8px 0 0; flex-wrap: nowrap; }
+.hero-text { flex: 0 1 560px; }
+h1 { font-size: 22px; margin-bottom: 5px; }
+.hero-text p { font-size: 12.5px; line-height: 1.4; }
+.gradeline { margin-top: 7px !important; font-weight: 700; color: var(--pine-dark) !important; font-size: 12.5px; }
+.gradeline .gseg { display: inline-block; height: 9px; border-radius: 3px; vertical-align: -1px; margin-right: 3px; }
+.kpis { flex: 1 1 auto; gap: 8px; margin-top: 0; }
+.kpi { padding: 5px 10px; border-radius: 8px; }
+.kpi strong { font-size: 15.5px; }
+.kpi span { font-size: 11.5px; }
+.charts { gap: 12px; padding-top: 8px; }
+.chartcard { padding: 7px 12px 4px; border-radius: 10px; }
+.chartcard figcaption { font-size: 13.5px; margin-bottom: 4px; }
+.chartnote { font-size: 11.5px; margin: 4px 0 2px; }
+#scatter .dotlabel { paint-order: stroke; stroke: var(--card); stroke-width: 3.5px; stroke-linejoin: round; }
+.hrow, .crow { padding: 1.6px 0; font-size: 12.5px; }
+.crow { grid-template-columns: 196px 1fr 60px; }
+.clabel { white-space: normal; line-height: 1.15; overflow: visible; text-overflow: clip; }
+.ctop { font-size: 11.5px; }
+.controls { gap: 7px 12px; padding: 8px 0 7px; }
+.controls label { font-size: 11.5px; gap: 3px; }
+.controls input[type="search"], .controls select { font-size: 12.5px; padding: 5px 8px; min-width: 112px; }
+.toggle button { font-size: 12.5px; padding: 6px 10px; }
+.controls .check { padding-bottom: 6px; font-size: 12.5px; }
+.count { padding-bottom: 6px; font-size: 12.5px; }
+th, td { padding: 3.5px 9px; font-size: 13.5px; }
+thead th { font-size: 12px; }
+.psub { font-size: 11.5px; }
+.chip, .sig { font-size: 11px; padding: 0 6px; }
+#detail { width: 640px; padding: 12px 20px 22px; font-size: 13.5px; }
+#detail h2 { font-size: 21px; }
+#detail h3 { margin: 9px 0 3px; font-size: 13px; }
+.bigvalue { padding: 7px 14px; }
+.bigvalue strong { font-size: 23px; }
+.kv td { padding: 2.8px 4px; font-size: 13px; }
+.bill { grid-template-columns: repeat(4, 1fr); gap: 7px; }
+.bill div { padding: 6px 9px; }
+.bill strong { font-size: 13.5px; }
+.risk { padding: 6px 10px; font-size: 12.5px; margin: 6px 0; }
+ol.plan li { margin-bottom: 5px; font-size: 13px; line-height: 1.4; }
+ol.plan .ct { font-size: 12.5px; margin-top: 1px; }
+.neighbours { color: var(--muted); font-size: 12.5px; margin: 5px 0 0; }
+.neighbours b { color: var(--pine-dark); }
+.crow { grid-template-columns: 168px 1fr 58px 168px; }
+.crow .ctop { grid-column: auto; }
+#board td { white-space: nowrap; }
+#board td:nth-child(2) { min-width: 0; }
+#board td:nth-child(4) { min-width: 0; }
+#board td:nth-child(3) { min-width: 0; }
+#board { table-layout: fixed; }
+#board td, #board th { overflow: hidden; text-overflow: ellipsis; padding: 3.5px 7px; }
+#board th:nth-child(1) { width: 46px; } #board th:nth-child(2) { width: 308px; }
+#board th:nth-child(3) { width: 112px; } #board th:nth-child(4) { width: 186px; }
+#board th:nth-child(5) { width: 82px; } #board th:nth-child(6) { width: 82px; }
+#board th:nth-child(7) { width: 92px; } #board th:nth-child(8) { width: 96px; }
+#board th:nth-child(9) { width: 98px; } #board th:nth-child(10) { width: 238px; }
+#board th:nth-child(11) { width: 82px; }
+.crow { grid-template-columns: 152px 1fr 56px 188px; }
+.ctop { font-size: 11.5px; }
+#board th:nth-child(2) { width: 296px; } #board th:nth-child(7) { width: 104px; }
+#detail { padding-top: 10px; }
+#detail h3 { margin: 8px 0 2px; }
+#detail .sub { margin-bottom: 4px; }
+.bigvalue { padding: 6px 14px; margin-top: 6px; }
+.bigvalue strong { font-size: 21px; }
+.kv td { padding: 2.2px 4px; font-size: 12.5px; }
+.note { font-size: 12px; margin: 4px 0; }
+.bill div { padding: 5px 8px; }
+.bill span { font-size: 10.5px; }
+.risk { margin: 5px 0; padding: 5px 10px; }
+ol.plan li { margin-bottom: 4px; font-size: 12.5px; line-height: 1.35; }
+ol.plan .ct { font-size: 12px; }

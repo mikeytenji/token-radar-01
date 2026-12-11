@@ -1,5 +1,5 @@
 'use strict';
-/* Token Launch Radar page, model radar-3. Data arrives as window.RADAR from
+/* Token Launch Radar page, model radar-4. Data arrives as window.RADAR from
    ../data.js, which main.ts writes from the same board board.json carries;
    the arithmetic below recomputes every row's implied value from its parts
    so the number on the page is the number the model states. The charts are
@@ -92,11 +92,11 @@ function renderStats() {
     [META.watchlist + ' / ' + META.watchlist, 'watchlist covered'],
     [META.scored, 'pre-token rows scored'],
     [META.early, 'early rows below the $' + Math.round(META.floor / 1e6) + 'M floor'],
-    [META.liveSetAside, 'live-token protocols set aside as peers'],
-    [fmtUsd(META.totalValue), 'total implied value, top 10 hold ' + META.top10Share + '%'],
+    [META.liveSetAside, 'live tokens set aside as peers'],
+    [fmtUsd(META.totalValue), 'total implied value · top 10 hold ' + META.top10Share + '%'],
     [fmtUsd(META.medianValue), 'median implied value'],
     [META.gradeA, 'rows on grade-A evidence'],
-    [META.categories + ' / ' + META.chains, 'categories / chains, priced by their own peers']
+    [META.categories + ' / ' + META.chains, 'categories / chains priced by peers']
   ];
   document.getElementById('stats').innerHTML = cards.map(function (c) {
     return '<div class="kpi"><strong>' + esc(c[0]) + '</strong><span>' + esc(c[1]) + '</span></div>';
@@ -104,6 +104,19 @@ function renderStats() {
   document.getElementById('coverage').textContent =
     'Watchlist ' + META.watchlist + '/' + META.watchlist + ' covered · ' + META.scored + ' pre-token rows · ' +
     META.liveSetAside + ' live tokens set aside';
+  const grades = ['A', 'B', 'C', 'D'].map(function (g) {
+    return { g: g, n: DATA.filter(function (r) { return r.grade === g; }).length };
+  });
+  const wlMedian = (function () {
+    const v = DATA.filter(function (r) { return r.wl; }).map(function (r) { return r.value; })
+      .sort(function (a, b) { return a - b; });
+    return v.length ? v[Math.floor(v.length / 2)] : 0;
+  })();
+  document.getElementById('gradeLine').innerHTML =
+    'Evidence across the board: ' + grades.map(function (d) {
+      return '<span class="gseg" style="width:' + Math.max(6, Math.round(90 * d.n / DATA.length)) +
+        'px;background:' + GRADE_COLORS[d.g] + '"></span>' + d.g + ' ' + d.n;
+    }).join(' · ') + ' — watchlist median implied value ' + fmtUsd(wlMedian) + '.';
 }
 
 /* ------------------------------------------------------------ the charts */
@@ -111,7 +124,7 @@ function renderStats() {
 const GRADE_COLORS = { A: '#0b6e4f', B: '#4c9a6c', C: '#c98a1b', D: '#b3382e' };
 
 function renderScatter(rows) {
-  const W = 430, H = 150, L = 44, Bm = 24, T = 8, Rm = 10;
+  const W = 430, H = 112, L = 44, Bm = 22, T = 6, Rm = 10;
   const pts = rows.filter(function (r) { return r.chg !== null; });
   document.getElementById('scatterNote').textContent = '· ' + pts.length + ' shown';
   if (!pts.length) { document.getElementById('scatter').innerHTML = '<p class="chartnote">No shown protocol reports 7-day growth.</p>'; return; }
@@ -135,12 +148,15 @@ function renderScatter(rows) {
       '" fill="' + GRADE_COLORS[r.grade] + '" fill-opacity="0.72"' +
       (r.wl ? ' stroke="#a97b12" stroke-width="1.6"' : '') + '><title>' + esc(r.name) + '</title></circle>';
   });
-  const top = rows.slice().sort(function (a, b) { return a.rank - b.rank; }).slice(0, 3);
+  const top = rows.slice().sort(function (a, b) { return a.rank - b.rank; }).slice(0, 2);
   top.forEach(function (r, i) {
     if (r.chg === null) return;
-    const anchor = x(r.tvl) > W * 0.62 ? 'end' : 'start';
-    const dx = anchor === 'end' ? -7 : 7;
-    svg += '<text x="' + (x(r.tvl) + dx) + '" y="' + (y(r.chg) - 6 - i * 11) + '" class="dotlabel" text-anchor="' + anchor + '">#' + r.rank + ' ' + esc(r.name) + '</text>';
+    const anchor = x(r.tvl) > W * 0.55 ? 'end' : 'start';
+    const dx = anchor === 'end' ? -8 : 8;
+    const dy = i === 0 ? -9 : 16;
+    svg += '<line x1="' + x(r.tvl) + '" y1="' + y(r.chg) + '" x2="' + (x(r.tvl) + dx * 0.7) +
+      '" y2="' + (y(r.chg) + dy + (dy < 0 ? 3 : -3)) + '" class="grid"/>' +
+      '<text x="' + (x(r.tvl) + dx) + '" y="' + (y(r.chg) + dy) + '" class="dotlabel" text-anchor="' + anchor + '">#' + r.rank + ' ' + esc(r.name) + '</text>';
   });
   svg += '</svg>';
   document.getElementById('scatter').innerHTML = svg;
@@ -181,7 +197,7 @@ function renderCatBars(rows) {
     return '<div class="crow"><span class="clabel">' + esc(c) + ' <span class="flat">(' + d.n + ')</span></span>' +
       '<span class="ctrack"><span class="cfill" style="width:' + w + '%"></span></span>' +
       '<span class="cvalue">' + fmtUsd(d.total) + '</span>' +
-      '<span class="ctop">largest: ' + esc(d.top.name) + ' ' + fmtUsd(d.top.value) + '</span></div>';
+      '<span class="ctop">top ' + esc(d.top.name) + ' ' + fmtUsd(d.top.value) + '</span></div>';
   }).join('') || '<p class="chartnote">Nothing shown.</p>';
 }
 
@@ -199,21 +215,23 @@ function renderBoard() {
   document.getElementById('count').textContent =
     rows.length + ' of ' + DATA.length + ' pre-token protocols shown';
   document.getElementById('rows').innerHTML = rows.map(function (r) {
-    const w = Math.max(2, Math.round(90 * Math.sqrt(r.value / max)));
+    const w = Math.max(2, Math.round(44 * Math.sqrt(r.value / max)));
     return '<tr data-slug="' + esc(r.slug) + '"' + (state.detail === r.slug ? ' class="sel"' : '') + '>' +
       '<td class="rank">' + (r.rank <= 3 ? '<span class="medal medal-' + r.rank + '">' + r.rank + '</span>' : r.rank) + '</td>' +
-      '<td><span class="pname">' + esc(r.name) + '</span><br><span class="psub">' +
-      esc(r.cat || 'Uncategorised') + ' · ' + esc(r.slug) + '</span></td>' +
+      '<td><span class="pname">' + esc(r.name) + '</span> <span class="psub">' +
+      esc(r.cat || 'Uncategorised') + '</span></td>' +
       '<td class="sigs">' + signalChips(r) + '</td>' +
-      '<td>' + esc(r.chains.slice(0, 3).join(', ')) + (r.chains.length > 3 ? ' +' + (r.chains.length - 3) : '') + '</td>' +
+      '<td>' + esc(r.chains.slice(0, 2).join(', ')) + (r.chains.length > 2 ? ' +' + (r.chains.length - 2) : '') + '</td>' +
       '<td class="num">' + fmtUsd(r.tvl) + '</td>' +
       '<td class="num">' + fmtPct(r.chg) + '</td>' +
       '<td class="num">' + fmtAge(r.years) + '</td>' +
-      '<td class="num">' + r.ratio.toFixed(3) + '<br><span class="psub">' + r.peers + ' peers</span></td>' +
+      '<td class="num">' + r.ratio.toFixed(3) + ' <span class="psub">(' + r.peers + 'p)</span></td>' +
       '<td class="num">' + gradePill(r) + '</td>' +
       '<td class="num value"><span class="bar" style="width:' + w + 'px"></span>' + fmtUsd(r.value) +
-      '<br><span class="band">' + fmtUsd(r.lo) + ' – ' + fmtUsd(r.hi) + '</span></td>' +
-      '<td>' + chips(r) + '</td></tr>';
+      ' <span class="band">' + fmtUsd(r.lo) + '–' + fmtUsd(r.hi) + '</span></td>' +
+      '<td>' + (r.wl ? '<span class="chip wl">watchlist</span>'
+        : r.tvl < META.floor ? '<span class="chip early">early</span>'
+        : '<span class="chip">above floor</span>') + '</td></tr>';
   }).join('') ||
     '<tr><td colspan="11" class="empty">No protocol matches these filters. Loosen one — the board itself holds ' +
     DATA.length + ' rows, watchlist ' + META.watchlist + '/' + META.watchlist + ' covered.</td></tr>';
@@ -256,10 +274,19 @@ function renderDetail() {
     '<p class="sub">Rank ' + r.rank + ' of ' + DATA.length + ' · ' + esc(r.cat || 'Uncategorised') +
     ' · confidence ' + r.grade + ' (' + r.conf + '/100)</p>' +
     '<h2>' + esc(r.name) + '</h2>' +
-    '<p class="sub">' + esc(r.slug) + ' · on ' + esc(r.chains.join(', ')) + '</p>' +
+    '<p class="sub">' + esc(r.slug) + ' · on ' + esc(r.chains.slice(0, 5).join(', ')) +
+    (r.chains.length > 5 ? ' +' + (r.chains.length - 5) + ' more chains' : '') + '</p>' +
     '<p>' + chips(r) + ' ' + signalChips(r) + '</p>' +
     '<div class="bigvalue"><span>Implied launch value</span><strong>' + fmtFull(r.value) + '</strong>' +
     '<span class="band">scenario band ' + fmtUsd(r.lo) + ' – ' + fmtUsd(r.hi) + ' at half / double the peer ratio</span></div>' +
+    '<p class="neighbours">' + (function () {
+      const above = DATA[r.rank - 2], below = DATA[r.rank];
+      let s = 'Board neighbourhood: ';
+      if (above) s += '#' + above.rank + ' ' + esc(above.name) + ' ' + fmtUsd(above.value) + ' · ';
+      s += '<b>#' + r.rank + ' ' + esc(r.name) + ' ' + fmtUsd(r.value) + '</b>';
+      if (below) s += ' · #' + below.rank + ' ' + esc(below.name) + ' ' + fmtUsd(below.value);
+      return s;
+    })() + '</p>' +
     '<h3>Implied value — the arithmetic</h3>' +
     '<table class="kv">' +
     '<tr><td>TVL</td><td>' + fmtFull(r.tvl) + '</td></tr>' +

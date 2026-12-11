@@ -1,4 +1,4 @@
-// Token launch radar, model radar-3 (Node 22, standard library only).
+// Token launch radar, model radar-4 (Node 22, standard library only).
 //
 // Reads the sealed DefiLlama snapshot, ranks every rankable pre-token
 // protocol by an implied launch value, writes the board to /output/board.json,
@@ -29,7 +29,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-const MODEL_VERSION = 'radar-3';
+const MODEL_VERSION = 'radar-4';
 const NL = String.fromCharCode(10);
 
 /** --name <value> out of the arguments, or the fallback. */
