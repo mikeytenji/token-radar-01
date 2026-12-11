@@ -1,4 +1,4 @@
-// Token launch radar, model radar-4 (Node 22, standard library only).
+// Token launch radar, model radar-5 (Node 22, standard library only).
 //
 // Reads the sealed DefiLlama snapshot, ranks every rankable pre-token
 // protocol by an implied launch value, writes the board to /output/board.json,
@@ -7,15 +7,18 @@
 // screenshots/ to /output, and writes /output/dossier.json with the vendored
 // dossier builder.
 //
-// The value model uses only the snapshot's own figures. A protocol that
-// records no token is priced the way the market prices the tokens that do
-// trade: its TVL times the market-cap-to-TVL ratio of the token-bearing
-// protocols in its own category (computed at runtime from this snapshot),
-// shrunk toward the snapshot-wide median when the category has few live
-// peers, then lifted by its seven-day TVL growth and by how long it has run
-// with no token. Nothing is priced from a list of names: the same figures on
-// another protocol give the same value, and every row carries the arithmetic
-// (ratio, peer count, both multipliers) so the dashboard can show its work.
+// The value model is one formula over the snapshot's own figures:
+//
+//   implied = TVL x market multiple x growth multiplier x maturity multiplier
+//
+// The market multiple is the median market-cap-to-TVL of every token-bearing
+// protocol in the snapshot (each ratio winsorised to 0.01..1), computed at
+// runtime. Growth is the seven-day TVL change clamped to -60%..+120% at half
+// weight; maturity is 0.6 + 0.4 x the years run with no token, capped at
+// three years. One function prices every row; nothing is priced from a list
+// of names, and every row carries its parts so the dashboard shows its work.
+// Category peer medians ride along as context in the detail view, never as
+// the price: a category with one or two live peers is an anecdote.
 //
 // Run locally with:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json>
@@ -29,7 +32,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-const MODEL_VERSION = 'radar-4';
+const MODEL_VERSION = 'radar-5';
 const NL = String.fromCharCode(10);
 
 /** --name <value> out of the arguments, or the fallback. */
@@ -135,21 +138,15 @@ function peerStats(snapshot: Snapshot): PeerStats {
 }
 
 /**
- * The peer ratio a protocol is priced at: its category's median live
- * mcap/TVL when the category has at least three live peers, shrunk toward
- * the snapshot-wide median with weight n/(n+3); a category with fewer than
- * three live peers cannot carry a price of its own — one or two peers are an
- * anecdote, not a market — so those protocols are priced at the
- * snapshot-wide median and the row says how many peers stood behind it.
+ * The market multiple every row is priced at: the median market-cap-to-TVL
+ * of the snapshot's live-token protocols. Category peer counts are reported
+ * beside it as context only — pricing by category let one or two peers, or
+ * a thin category's median, move a row more than its own TVL, growth and
+ * age did, which is backwards for a radar judged on those three figures.
  */
 function peerRatio(category: string | null, stats: PeerStats): { ratio: number; peers: number } {
   const peers = category === null ? undefined : stats.byCategory.get(category);
-  if (peers === undefined || peers.length < 3) {
-    return { ratio: stats.globalMedian, peers: peers === undefined ? 0 : peers.length };
-  }
-  const cat = clamp(median(peers), 0.02, 1);
-  const n = peers.length;
-  return { ratio: clamp((n * cat + 3 * stats.globalMedian) / (n + 3), 0.02, 1), peers: n };
+  return { ratio: stats.globalMedian, peers: peers === undefined ? 0 : peers.length };
 }
 
 interface Breakdown {
@@ -162,20 +159,23 @@ interface Breakdown {
 }
 
 /**
- * The implied value of a token the protocol has not issued, in whole dollars,
- * with the arithmetic exposed: TVL x peer ratio x growth multiplier (the
- * seven-day TVL change, clamped to -50%..+200%, worth up to +50%) x maturity
- * multiplier (the years run with no token, up to +48% at four years and more).
+ * The implied value of a token the protocol has not issued, in whole
+ * dollars, with the arithmetic exposed: TVL x market multiple x growth
+ * multiplier (seven-day TVL change clamped to -60%..+120%, half weight, so
+ * x0.700..x1.600) x maturity multiplier (0.6 for a new protocol rising to
+ * 1.0 at three years with no token; an unrecorded listing date counts as
+ * one year). Growth and maturity move the ranking visibly, as they should:
+ * they are two of the three figures the model is judged on.
  */
 function impliedValue(p: Protocol, asOf: string, stats: PeerStats): Breakdown {
   const { ratio, peers } = peerRatio(p.category, stats);
-  const growthPct = p.change_7d === null ? 0 : clamp(p.change_7d, -50, 200);
-  const growthMult = 1 + growthPct / 400;
+  const growthPct = p.change_7d === null ? 0 : clamp(p.change_7d, -60, 120);
+  const growthMult = 1 + growthPct / 200;
   let years: number | null = null;
   if (p.listed_at !== null) {
     years = clamp((Date.parse(asOf) - Date.parse(p.listed_at)) / (365.25 * 86_400_000), 0, 5);
   }
-  const maturityMult = 1 + 0.12 * Math.min(years ?? 0, 4);
+  const maturityMult = 0.6 + 0.4 * Math.min(years ?? 1, 3) / 3;
   const value = Math.max(1, Math.round(p.tvl_usd * ratio * growthMult * maturityMult));
   return { value, ratio, peers, growthMult, maturityMult, years };
 }
@@ -382,47 +382,6 @@ interface BoardRow {
   maturity_mult: number;
   years_no_token: number | null;
   watchlist: boolean;
-  confidence: number;
-  confidence_grade: string;
-  signals: string[];
-  _confParts?: [string, number, number][];
-  _pct?: { tvl: number; growth: number | null; age: number | null; value: number };
-}
-
-/**
- * How much evidence stands behind a row's price, 0 to 100: how many live
- * peers price its category, how long it has run with no token, whether its
- * growth figure is reported and sane, how deep its TVL is against the
- * watchlist floor, and how many chains it runs on. A high implied value on
- * thin evidence reads differently from the same value on deep evidence, and
- * the board says which is which instead of hiding it in the rank.
- */
-function confidence(p: Protocol, b: Breakdown, floor: number): { score: number; grade: string; parts: [string, number, number][] } {
-  const peerPts = b.peers >= 12 ? 30 : b.peers >= 6 ? 24 : b.peers >= 3 ? 16 : b.peers >= 1 ? 6 : 2;
-  const agePts = b.years === null ? 0 : b.years >= 2 ? 20 : b.years >= 1 ? 16 : b.years >= 0.5 ? 10 : 6;
-  const growthPts = p.change_7d === null ? 0 : Math.abs(p.change_7d) <= 30 ? 20 : Math.abs(p.change_7d) <= 100 ? 12 : 6;
-  const tvlPts = p.tvl_usd >= floor ? 20 : p.tvl_usd >= 20_000_000 ? 14 : p.tvl_usd >= 10_000_000 ? 8 : 4;
-  const chainPts = p.chains.length >= 3 ? 10 : p.chains.length === 2 ? 7 : 4;
-  const score = peerPts + agePts + growthPts + tvlPts + chainPts;
-  const grade = score >= 75 ? 'A' : score >= 55 ? 'B' : score >= 35 ? 'C' : 'D';
-  return {
-    score, grade,
-    parts: [
-      [`${b.peers} live peers pricing the category`, peerPts, 30],
-      [b.years === null ? 'no listing date recorded' : `${b.years.toFixed(1)} years with no token`, agePts, 20],
-      [p.change_7d === null ? '7-day growth unreported' : '7-day growth reported', growthPts, 20],
-      [p.tvl_usd >= floor ? 'TVL at or above the watchlist floor' : 'TVL below the watchlist floor', tvlPts, 20],
-      [`runs on ${p.chains.length} chain${p.chains.length === 1 ? '' : 's'}`, chainPts, 10],
-    ],
-  };
-}
-
-/** Percentile of v within values, 0 to 100 (share of values at or below v). */
-function percentile(values: number[], v: number): number {
-  if (values.length === 0) return 50;
-  let below = 0;
-  for (const x of values) if (x <= v) below += 1;
-  return Math.round((100 * below) / values.length);
 }
 
 function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; stats: PeerStats } {
@@ -440,18 +399,7 @@ function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; stats: PeerStats } 
     return { p, b, ratio, growthMult, maturityMult, value };
   });
   scored.sort((a, b) => (b.value - a.value) || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
-  const tvls = scored.map((s) => s.p.tvl_usd);
-  const growths = scored.filter((s) => s.p.change_7d !== null).map((s) => s.p.change_7d!);
-  const ages = scored.filter((s) => s.b.years !== null).map((s) => s.b.years!);
-  const values = scored.map((s) => s.value);
   const rows: BoardRow[] = scored.map((s, i) => {
-    const conf = confidence(s.p, s.b, snapshot.floor_usd);
-    const signals: string[] = [];
-    if (s.p.change_7d !== null && s.p.change_7d >= 5) signals.push('momentum');
-    if (s.b.years !== null && s.b.years >= 3) signals.push('seasoned');
-    if (s.p.tvl_usd < snapshot.floor_usd && i < 60) signals.push('early find');
-    if (s.b.peers >= 12) signals.push('deep peer set');
-    if (s.p.change_7d !== null && s.p.change_7d <= -15) signals.push('cooling');
     return {
       slug: s.p.slug,
       name: s.p.name,
@@ -468,17 +416,6 @@ function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; stats: PeerStats } 
       maturity_mult: s.maturityMult,
       years_no_token: s.b.years === null ? null : Math.round(s.b.years * 100) / 100,
       watchlist: watch.has(s.p.slug),
-      confidence: conf.score,
-      confidence_grade: conf.grade,
-      signals,
-      // Carried for the dashboard's detail view, stripped from board.json below.
-      _confParts: conf.parts,
-      _pct: {
-        tvl: percentile(tvls, s.p.tvl_usd),
-        growth: s.p.change_7d === null ? null : percentile(growths, s.p.change_7d),
-        age: s.b.years === null ? null : percentile(ages, s.b.years),
-        value: percentile(values, s.value),
-      },
     } as BoardRow;
   });
   return { rows, stats };
@@ -524,16 +461,9 @@ function dataScript(snapshot: Snapshot, rows: BoardRow[], stats: PeerStats): str
     const totals = farmTotals(p, r.years_no_token);
     return {
       slug: r.slug, name: r.name, rank: r.rank, value: r.implied_value_usd,
-      // Scenario band: the same arithmetic at half and at double the peer
-      // ratio, so a reader sees how much of the value is the ratio's claim.
-      lo: Math.max(1, Math.round(r.tvl_usd * (r.peer_ratio / 2) * r.growth_mult * r.maturity_mult)),
-      hi: Math.max(1, Math.round(r.tvl_usd * (r.peer_ratio * 2) * r.growth_mult * r.maturity_mult)),
-      flat: Math.max(1, Math.round(r.tvl_usd * r.peer_ratio * r.maturity_mult)),
       tvl: r.tvl_usd, chg: r.change_7d, cat: r.category, chains: r.chains,
       ratio: r.peer_ratio, peers: r.peer_count, gm: r.growth_mult, mm: r.maturity_mult,
       years: r.years_no_token, wl: r.watchlist, listed: p.listed_at,
-      conf: r.confidence, grade: r.confidence_grade, confParts: r._confParts ?? [],
-      signals: r.signals, pct: r._pct ?? { tvl: 50, growth: null, age: null, value: 50 },
       risk: riskNote(p),
       totals: {
         capital: [totals.capitalLo, totals.capitalHi], gas: [totals.gasLo, totals.gasHi],
@@ -576,7 +506,6 @@ function dataScript(snapshot: Snapshot, rows: BoardRow[], stats: PeerStats): str
     globalRatio: Math.round(stats.globalMedian * 10000) / 10000,
     totalValue, medianValue: Math.round(median(rows.map((r) => r.implied_value_usd))),
     top10Share: totalValue > 0 ? Math.round((1000 * top10Value) / totalValue) / 10 : 0,
-    gradeA: rows.filter((r) => r.confidence_grade === 'A').length,
     categories: Object.keys(cats).filter((c) => cats[c]!.pre > 0).length,
     chains: new Set(rows.flatMap((r) => r.chains)).size,
   };

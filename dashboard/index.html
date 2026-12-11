@@ -16,12 +16,9 @@
   <section class="hero">
     <div class="hero-text">
       <h1>Which pre-token protocol is worth farming next?</h1>
-      <p>Every protocol in the snapshot that records no token — and is not a wrapped, staked or bridged
-      product of one that trades — is priced by the market's own arithmetic: its TVL times the
-      market-cap-to-TVL ratio its live-token peers actually trade at, lifted by its seven-day growth
-      and by how long it has run with no token. A confidence grade marks how deep the evidence
-      behind each price is, and the band under it re-prices the row at half and double the peer
-      ratio. Pick a row for the full arithmetic and its farm plan.</p>
+      <p>Every protocol that records no token — and is not a wrapped, staked or bridged product of one
+      that trades — ranked by one stated formula. Pick a row for its arithmetic and farm plan.</p>
+      <p class="formula" id="formula"></p>
     </div>
     <dl class="stats" id="stats"></dl>
   </section>
@@ -30,30 +27,16 @@
     <label>Search <input id="q" type="search" placeholder="name, category or chain"></label>
     <label>Category <select id="cat"><option value="">All categories</option></select></label>
     <label>Chain <select id="chain"><option value="">All chains</option></select></label>
-    <label>Confidence <select id="conf">
-      <option value="">Any grade</option><option value="A">A — deep evidence</option>
-      <option value="B">B</option><option value="C">C</option><option value="D">D — thin evidence</option>
-    </select></label>
-    <label>Signal <select id="signal">
-      <option value="">Any signal</option><option value="momentum">Momentum (7d ≥ +5%)</option>
-      <option value="seasoned">Seasoned (3y+ no token)</option>
-      <option value="early find">Early find (below floor, top 60)</option>
-      <option value="deep peer set">Deep peer set (12+ peers)</option>
-      <option value="cooling">Cooling (7d ≤ −15%)</option>
-    </select></label>
     <span class="toggle" role="group" aria-label="Token status">
       <button id="viewPre" class="on" type="button">Pre-token board</button>
-      <button id="viewLive" type="button">Live tokens (the peer set)</button>
+      <button id="viewLive" type="button">Live tokens (set aside)</button>
     </span>
     <label class="check"><input id="wl" type="checkbox"> Watchlist only</label>
     <label>Sort <select id="sort">
       <option value="rank">Rank (implied value)</option>
-      <option value="value">Implied value</option>
-      <option value="conf">Confidence</option>
       <option value="tvl">TVL</option>
       <option value="growth">7-day growth</option>
       <option value="age">Age with no token</option>
-      <option value="ratio">Peer ratio</option>
       <option value="name">Name</option>
     </select></label>
     <span id="count" class="count"></span>
@@ -63,25 +46,24 @@
     <table id="board">
       <thead><tr>
         <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th>Chains</th>
-        <th data-sort="tvl" class="num">TVL</th><th data-sort="growth" class="num">7d</th>
-        <th data-sort="age" class="num">Age, no token</th><th data-sort="ratio" class="num">Peer ratio</th>
-        <th data-sort="conf" class="num">Confidence</th>
-        <th data-sort="value" class="num">Implied value · scenario band</th><th>Status</th>
+        <th data-sort="tvl" class="num">TVL</th>
+        <th data-sort="growth" class="num">7-day growth</th>
+        <th data-sort="age" class="num">Age, no token</th>
+        <th data-sort="rank" class="num">Implied launch value</th><th>Status</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
-    <p class="tablenote">Peer ratio = the median market-cap-to-TVL of the category's live-token peers, shrunk toward the
-    snapshot-wide median when a category has few peers; the peer count rides under the ratio. Confidence grades the
-    evidence behind the price — peer depth, age, reported growth, TVL against the floor, chain spread — not the size
-    of the number. The band is the same arithmetic at half and at double the peer ratio. Implied value is this
-    model's estimate of a launch, not a price and not a promise that a token will exist.</p>
+    <p class="tablenote">The multiplier under each growth and age figure is what that figure does to the
+    value: growth is clamped to −60%…+120% and counts at half weight; maturity runs from ×0.600 for a
+    new protocol to ×1.000 at three years with no token. Implied value is this model's estimate of a
+    launch, not a price and not a promise that a token will exist.</p>
   </section>
 
   <section id="liveWrap" hidden>
-    <h2 class="livehead">Live tokens — set aside, and used as the pricing peers</h2>
-    <p class="tablenote">These protocols already have a token that trades, so they are not farm targets for a launch.
-    They are shown because they price the board: each category's peer ratio is the median of these protocols'
-    market-cap-to-TVL. Top 80 by market cap.</p>
+    <h2 class="livehead">Live tokens — set aside, never ranked</h2>
+    <p class="tablenote">These protocols already have a token that trades, so they are not launch farm
+    targets. They are shown apart from the board, and their median market-cap-to-TVL is the market
+    multiple the board's formula uses. Top 80 by market cap.</p>
     <table id="liveTable">
       <thead><tr><th>Protocol</th><th>Category</th><th>Chains</th>
       <th class="num">TVL</th><th class="num">Market cap</th><th class="num">Mcap / TVL</th></tr></thead>
@@ -93,25 +75,24 @@
 <aside id="detail" aria-live="polite"></aside>
 
 <footer>
-  <p><strong>How the value is priced (model <span id="model2"></span>).</strong> Implied value = TVL × peer ratio ×
-  growth multiplier × maturity multiplier. The peer ratio is the median market-cap-to-TVL of the token-bearing
-  protocols in the same category, computed from this snapshot and shrunk toward the snapshot-wide median
-  (<span id="globalRatio"></span>) with weight n/(n+3); a category with fewer than three live peers is priced at
-  that snapshot-wide median, because one or two peers are an anecdote, not a market. The growth
-  multiplier is 1 + the seven-day TVL change (clamped to −50%…+200%) divided by 400. The maturity multiplier is
-  1 + 12% per year the protocol has run with no token, up to four years. No name is priced from a list: the same
-  figures on another protocol give the same value, and the page recomputes every row from the same numbers
-  board.json carries.</p>
-  <p><strong>Confidence and the scenario band.</strong> Confidence scores the evidence, not the protocol: live peers
-  pricing the category (30), years run with no token (20), a reported and sane 7-day growth figure (20), TVL against
-  the watchlist floor (20) and chain spread (10). The band under each value re-prices the row at half and at double
-  its peer ratio; the detail view adds the growth-zeroed case, so a reader can see how much of a number is TVL,
-  how much is the peer market, and how much is one good week.</p>
-  <p><strong>What counts as pre-token.</strong> A row records no token — both gecko_id and symbol are null in the
-  snapshot — and is not a wrapped, staked, bridged or exchange product of a token that trades. Say a protocol
-  <em>records</em> no token, never that it has none: DefiLlama's record may lag a launch. The watchlist is the
-  house's floor — every protocol at or above the snapshot floor that passes the same test — and this board
-  covers all of it, then keeps going below the floor, where the early finds are.</p>
+  <p><strong>How the value is priced (model <span id="model2"></span>).</strong>
+  Implied value = TVL × market multiple × growth multiplier × maturity multiplier.
+  The market multiple (<span id="globalRatio"></span>) is the median market-cap-to-TVL of every
+  token-bearing protocol in this snapshot, each ratio winsorised to 0.01…1 so one token business
+  cannot set the price for the whole board; it is computed from the snapshot at runtime, never
+  typed in. The growth multiplier is 1 + the seven-day TVL change (clamped to −60%…+120%) at half
+  weight. The maturity multiplier is 0.6 + 0.4 × the years run with no token, capped at three
+  years (an unrecorded listing date counts as one year). One function prices every row from the
+  snapshot's own figures — TVL, seven-day growth, time with no token — and no name is priced from
+  a list, so the same figures on another protocol give the same value. The page recomputes every
+  row from the same rounded parts board.json carries.</p>
+  <p><strong>What counts as pre-token.</strong> A row records no token — both gecko_id and symbol are
+  null in the snapshot — and is not a wrapped, staked, bridged or exchange product of a token that
+  trades. Say a protocol <em>records</em> no token, never that it has none: DefiLlama's record may
+  lag a launch. The watchlist is the house's floor — every protocol at or above the snapshot floor
+  that passes the same test — and this board covers all of it, then keeps going below the floor,
+  where the early finds are. Protocols whose token already trades are set aside in the Live tokens
+  view and never mixed into the ranking.</p>
 </footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
