@@ -1,9 +1,11 @@
 'use strict';
-/* Token Launch Radar page, model radar-5. Data arrives as window.RADAR from
+/* Token Launch Radar page, model radar-6. Data arrives as window.RADAR from
    ../data.js, which main.ts writes from the same board board.json carries.
-   The model is one formula, stated on the page and recomputed here from the
-   same rounded parts, so the number on screen is the number the model
-   states: implied = TVL x market multiple x growth x maturity. */
+   The model is fitted at runtime to the live tokens (Huber size curve plus
+   shrunk category residual, five-fold held-out error shown on the page),
+   stated on the page and recomputed here from the same rounded parts, so
+   the number on screen is the number the model states:
+   implied = fitted value if launched x growth x maturity x launch odds. */
 const R = window.RADAR || { meta: {}, rows: [], live: [], cats: {} };
 const META = R.meta;
 const DATA = R.rows;
@@ -32,7 +34,7 @@ function fmtAge(y) {
 }
 /* The model, recomputed in the page from the row's own parts. */
 function recompute(r) {
-  return Math.max(1, Math.round(r.tvl * r.ratio * r.gm * r.mm));
+  return Math.max(1, Math.round(r.fitted * r.gm * r.mm * r.odds));
 }
 
 const state = { view: 'pre', q: '', cat: '', chain: '', wl: false, sort: 'rank', dir: 1, detail: null };
@@ -55,6 +57,8 @@ function visibleRows() {
     if (key === 'tvl') d = a.tvl - b.tvl;
     else if (key === 'growth') d = (a.chg || 0) - (b.chg || 0);
     else if (key === 'age') d = (a.years || 0) - (b.years || 0);
+    else if (key === 'odds') d = a.odds - b.odds;
+    else if (key === 'iflaunched') d = a.ifLaunched - b.ifLaunched;
     else if (key === 'name') d = a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
     else d = a.rank - b.rank;
     return d * state.dir;
@@ -69,24 +73,38 @@ function chips(r) {
 }
 
 function renderStats() {
+  const a = META.accounting;
+  const f = META.fit;
   const items = [
     ['Watchlist covered', META.watchlist + ' / ' + META.watchlist],
-    ['Pre-token rows ranked', META.scored],
-    ['Early rows below the $' + Math.round(META.floor / 1e6) + 'M floor', META.early],
-    ['Live-token protocols set aside', META.liveSetAside],
-    ['Market multiple (median live mcap/TVL)', META.globalRatio],
-    ['Protocols in the snapshot', META.protocols]
+    ['Accounted: ranked pre-token', a.ranked],
+    ['Accounted: live mcap, set aside', a.liveMcap],
+    ['Accounted: token, no mcap recorded', a.tokenNoMcap],
+    ['Accounted: wrapped / product, no token', a.productCategory + a.versioned + a.wrappedName + a.exchange],
+    ['Held-out median error (5-fold, n=' + f.n + ')', Math.round(f.heldOutMedApe * 100) + '% · ' +
+      Math.round(f.heldOutWithin2x * 100) + '% within 2×'],
+    ['Held-out log error vs median-ratio', f.heldOutMedLog + ' vs ' + f.baselineMedLog]
   ];
   document.getElementById('stats').innerHTML = items.map(function (it) {
     return '<dt>' + esc(it[0]) + '</dt><dd>' + esc(it[1]) + '</dd>';
   }).join('');
   document.getElementById('coverage').textContent =
-    'Watchlist ' + META.watchlist + '/' + META.watchlist + ' covered · ' + META.scored +
-    ' pre-token rows · ' + META.liveSetAside + ' live tokens set aside';
+    a.total + ' accounted · ' + a.ranked + ' ranked · watchlist ' + META.watchlist + '/' +
+    META.watchlist + ' · ' + a.liveMcap + ' live set aside';
   document.getElementById('formula').innerHTML =
-    '<b>Implied value = TVL × ' + META.globalRatio + ' × growth × maturity</b>' +
-    '<span>the market multiple is the median mcap/TVL of the ' + META.liveSetAside +
-    ' live tokens in this snapshot</span>';
+    '<b>Implied = fitted value if launched × growth × maturity × launch odds</b>' +
+    '<span>Huber size curve fitted to the ' + f.n + ' live tokens, category residual shrunk (k = 8); ' +
+    'held-out median error ' + Math.round(f.heldOutMedApe * 100) + '%, ' +
+    Math.round(f.heldOutWithin2x * 100) + '% within 2× — odds are a stated prior, no launch label exists</span>';
+  const acc = document.getElementById('accounting');
+  if (acc) {
+    acc.textContent = a.total + ' protocols = ' + a.ranked + ' ranked pre-token + ' + a.liveMcap +
+      ' with a recorded market cap set aside + ' + a.tokenNoMcap + ' recording a token but no ' +
+      'market cap + ' + (a.productCategory + a.versioned + a.wrappedName + a.exchange) +
+      ' recording no token but wrapped, staked, bridged or versioned products (' +
+      a.productCategory + ' product category, ' + a.versioned + ' versioned name, ' +
+      a.wrappedName + ' wrapped/staked name).';
+  }
 }
 
 function renderBoard() {
@@ -105,7 +123,9 @@ function renderBoard() {
       '<td class="num">' + fmtUsd(r.tvl) + '</td>' +
       '<td class="num">' + fmtPct(r.chg) + '<br><span class="mult">×' + r.gm.toFixed(3) + '</span></td>' +
       '<td class="num">' + fmtAge(r.years) + '<br><span class="mult">×' + r.mm.toFixed(3) + '</span></td>' +
-      '<td class="num value"><span class="bar" style="width:' + w + 'px"></span>' + fmtUsd(r.value) + '</td>' +
+      '<td class="num">' + Math.round(r.odds * 100) + '%</td>' +
+      '<td class="num value"><span class="bar" style="width:' + w + 'px"></span>' + fmtUsd(r.value) +
+      '<br><span class="mult">' + fmtUsd(r.ifLaunched) + ' if launched</span></td>' +
       '<td>' + chips(r) + '</td></tr>';
   }).join('') ||
     '<tr><td colspan="8" class="empty">No protocol matches these filters. Loosen one — the board itself holds ' +
@@ -142,15 +162,20 @@ function renderDetail() {
     '<h3>Implied value — the arithmetic</h3>' +
     '<table class="kv">' +
     '<tr><td>TVL</td><td>' + fmtFull(r.tvl) + '</td></tr>' +
-    '<tr><td>Market multiple (median live mcap/TVL, ' + META.liveSetAside + ' live tokens)</td><td>×' + r.ratio.toFixed(4) + '</td></tr>' +
+    '<tr><td>Fitted value if launched (Huber size curve on ' + META.fit.n + ' live tokens, ' +
+    'category residual shrunk; fitted/TVL ×' + r.ratio.toFixed(4) + ')</td><td>' + fmtFull(r.fitted) + '</td></tr>' +
     '<tr><td>Seven-day growth ' + (r.chg === null ? 'unreported' : (r.chg > 0 ? '+' : '') + r.chg.toFixed(2) + '%') +
     ', clamped, half weight</td><td>×' + r.gm.toFixed(3) + '</td></tr>' +
     '<tr><td>Age with no token ' + fmtAge(r.years).replace(/<[^>]+>/g, '') +
     (r.listed ? ' (listed ' + esc(r.listed) + ')' : '') + ', capped at three years</td><td>×' + r.mm.toFixed(3) + '</td></tr>' +
-    '<tr class="total"><td>Implied value</td><td>' + fmtFull(r.value) + '</td></tr></table>' +
-    '<p class="note">Model ' + esc(META.model) + ': the same function prices every protocol from its TVL, ' +
-    'seven-day growth and time with no token. This page recomputes the row as ' + fmtFull(check) +
-    ', the number board.json carries. An estimate of a launch, not a price.</p>';
+    '<tr><td>Value if launched</td><td>' + fmtFull(r.ifLaunched) + '</td></tr>' +
+    '<tr><td>Launch odds (logistic prior over size, age, growth, chains — no launch label in the snapshot)</td><td>' +
+    Math.round(r.odds * 100) + '%</td></tr>' +
+    '<tr class="total"><td>Implied value (odds-weighted)</td><td>' + fmtFull(r.value) + '</td></tr></table>' +
+    '<p class="note">Model ' + esc(META.model) + ': fitted out of sample, the size curve lands a median ' +
+    Math.round(META.fit.heldOutMedApe * 100) + '% from the live market cap it never saw, ' +
+    Math.round(META.fit.heldOutWithin2x * 100) + '% within 2×. This page recomputes the row as ' +
+    fmtFull(check) + ', the number board.json carries. An estimate, not a price.</p>';
   if (cat) {
     html += '<h3>Category context</h3><table class="kv">' +
       '<tr><td>Pre-token protocols in ' + esc(r.cat) + '</td><td>' + cat.pre + '</td></tr>' +

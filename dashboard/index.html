@@ -16,8 +16,9 @@
   <section class="hero">
     <div class="hero-text">
       <h1>Which pre-token protocol is worth farming next?</h1>
-      <p>Every protocol that records no token — and is not a wrapped, staked or bridged product of one
-      that trades — ranked by one stated formula. Pick a row for its arithmetic and farm plan.</p>
+      <p>All 758 protocols in the snapshot accounted for; the 198 that record no token and are not a
+      wrapped, staked or bridged product ranked by a fitted value model. Pick a row for its
+      arithmetic and farm plan.</p>
       <p class="formula" id="formula"></p>
     </div>
     <dl class="stats" id="stats"></dl>
@@ -37,6 +38,8 @@
       <option value="tvl">TVL</option>
       <option value="growth">7-day growth</option>
       <option value="age">Age with no token</option>
+      <option value="odds">Launch odds</option>
+      <option value="iflaunched">Value if launched</option>
       <option value="name">Name</option>
     </select></label>
     <span id="count" class="count"></span>
@@ -49,21 +52,23 @@
         <th data-sort="tvl" class="num">TVL</th>
         <th data-sort="growth" class="num">7-day growth</th>
         <th data-sort="age" class="num">Age, no token</th>
-        <th data-sort="rank" class="num">Implied launch value</th><th>Status</th>
+        <th data-sort="odds" class="num">Launch odds</th>
+        <th data-sort="rank" class="num">Implied value (odds-weighted)</th><th>Status</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
-    <p class="tablenote">The multiplier under each growth and age figure is what that figure does to the
-    value: growth is clamped to −60%…+120% and counts at half weight; maturity runs from ×0.600 for a
-    new protocol to ×1.000 at three years with no token. Implied value is this model's estimate of a
-    launch, not a price and not a promise that a token will exist.</p>
+    <p class="tablenote">Under each implied value sits the value if launched, before odds. The
+    multiplier under each growth and age figure is what that figure does to the value: growth is
+    clamped to −60%…+120% and counts at half weight; maturity runs from ×0.600 for a new protocol
+    to ×1.000 at three years with no token. Implied value is this model's odds-weighted estimate,
+    not a price and not a promise that a token will exist.</p>
   </section>
 
   <section id="liveWrap" hidden>
     <h2 class="livehead">Live tokens — set aside, never ranked</h2>
     <p class="tablenote">These protocols already have a token that trades, so they are not launch farm
-    targets. They are shown apart from the board, and their median market-cap-to-TVL is the market
-    multiple the board's formula uses. Top 80 by market cap.</p>
+    targets. They are shown apart from the board; the ones with a positive market cap are the
+    training set the board's size curve is fitted to. Top 80 by market cap.</p>
     <table id="liveTable">
       <thead><tr><th>Protocol</th><th>Category</th><th>Chains</th>
       <th class="num">TVL</th><th class="num">Market cap</th><th class="num">Mcap / TVL</th></tr></thead>
@@ -76,16 +81,22 @@
 
 <footer>
   <p><strong>How the value is priced (model <span id="model2"></span>).</strong>
-  Implied value = TVL × market multiple × growth multiplier × maturity multiplier.
-  The market multiple (<span id="globalRatio"></span>) is the median market-cap-to-TVL of every
-  token-bearing protocol in this snapshot, each ratio winsorised to 0.01…1 so one token business
-  cannot set the price for the whole board; it is computed from the snapshot at runtime, never
-  typed in. The growth multiplier is 1 + the seven-day TVL change (clamped to −60%…+120%) at half
-  weight. The maturity multiplier is 0.6 + 0.4 × the years run with no token, capped at three
-  years (an unrecorded listing date counts as one year). One function prices every row from the
-  snapshot's own figures — TVL, seven-day growth, time with no token — and no name is priced from
-  a list, so the same figures on another protocol give the same value. The page recomputes every
-  row from the same rounded parts board.json carries.</p>
+  Implied value = fitted value if launched × growth multiplier × maturity multiplier × launch
+  odds. The fitted value is a Huber-robust size curve — log<sub>10</sub> market cap on
+  log<sub>10</sub> TVL and its square — fitted at runtime to the live-token protocols with a
+  positive market cap, plus a category residual shrunk toward zero (k = 8) so a thin category
+  cannot set its own price. Five-fold held-out validation over those live protocols, refitting
+  without each held-out fifth, is shown in the stats panel beside the median-ratio baseline
+  (<span id="globalRatio"></span>) it beats. The growth multiplier is 1 + the seven-day TVL change
+  (clamped to −60%…+120%) at half weight. The maturity multiplier is 0.6 + 0.4 × the years run
+  with no token, capped at three years (an unrecorded listing date counts as one year). Launch
+  odds are a stated logistic prior over size, age, growth and chain count — the snapshot carries
+  no launch label to fit them to, so they are labelled a prior, and the value if launched is
+  shown beside the odds-weighted implied value. One function prices every row from the snapshot's
+  own figures — TVL, seven-day growth, time with no token — and no name is priced from a list.
+  The page recomputes every row from the same rounded parts board.json carries.</p>
+  <p><strong>The accounting.</strong> <span id="accounting"></span> Every protocol sits in exactly
+  one bucket, computed from the snapshot at runtime; nothing is silently dropped.</p>
   <p><strong>What counts as pre-token.</strong> A row records no token — both gecko_id and symbol are
   null in the snapshot — and is not a wrapped, staked, bridged or exchange product of a token that
   trades. Say a protocol <em>records</em> no token, never that it has none: DefiLlama's record may
