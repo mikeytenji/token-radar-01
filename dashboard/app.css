@@ -32,33 +32,40 @@ body {
   border: 1px solid #b9d2c2; background: var(--chip); border-radius: 999px; padding: 3px 12px;
 }
 .topmeta { color: var(--muted); font-size: 13px; }
-main { padding: 4px 28px 24px; }
-.hero { display: flex; gap: 30px; align-items: flex-start; padding: 8px 0 0; }
+main { padding: 2px 28px 24px; }
+.hero { display: flex; gap: 30px; align-items: flex-start; padding: 6px 0 0; }
 .hero-text { flex: 1 1 600px; max-width: 780px; }
-h1 { font-size: 29px; line-height: 1.12; margin: 0 0 6px; font-weight: 800; letter-spacing: -.01em; }
-.hero-text p { margin: 0; color: #33413a; font-size: 14.5px; }
+h1 { font-size: 27px; line-height: 1.1; margin: 0 0 4px; font-weight: 800; letter-spacing: -.01em; }
+.hero-text p { margin: 0; color: #33413a; font-size: 14px; }
 .formula {
-  margin-top: 9px !important; padding: 8px 13px; background: var(--pine-deep); color: #eef5ef;
-  border-radius: 10px; font-size: 15.5px !important;
+  margin-top: 7px !important; padding: 7px 13px; background: var(--pine-deep); color: #eef5ef;
+  border-radius: 10px; font-size: 15px !important;
 }
+.strip {
+  margin: 8px 0 0; padding: 6px 12px; background: #e7efe9; border: 1px solid #b9d2c2;
+  border-radius: 8px; font-size: 12.5px; color: var(--pine-dark); font-variant-numeric: tabular-nums;
+}
+.thsub { font-size: 10.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.range { font-size: 11.5px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
 .formula b { color: #ffffff; }
 .formula span { display: block; font-size: 12.5px; color: #a9c4b4; margin-top: 1px; }
 .stats {
   display: grid; grid-template-columns: auto auto; gap: 3px 24px; margin: 2px 0 0;
-  padding: 10px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-  font-size: 13.5px; min-width: 340px;
+  padding: 8px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  font-size: 13px; min-width: 380px;
 }
 .stats dt { color: var(--muted); }
 .stats dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .controls {
-  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
-  padding: 9px 0 8px; border-bottom: 2px solid var(--ink);
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+  padding: 7px 0 6px; border-bottom: 2px solid var(--ink);
 }
-.controls label { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.controls label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .controls input[type="search"], .controls select {
-  font: inherit; font-size: 13.5px; color: var(--ink); padding: 5px 8px;
-  border: 1px solid #b9b39e; border-radius: 8px; background: #fff; min-width: 118px;
+  font: inherit; font-size: 13px; color: var(--ink); padding: 4px 7px;
+  border: 1px solid #b9b39e; border-radius: 8px; background: #fff; min-width: 104px;
 }
+.controls input[type="search"] { min-width: 150px; }
 .controls .check { font-size: 13.5px; color: var(--ink); }
 .toggle { display: inline-flex; border: 1px solid #b9b39e; border-radius: 8px; overflow: hidden; }
 .toggle button {
@@ -67,7 +74,7 @@ h1 { font-size: 29px; line-height: 1.12; margin: 0 0 6px; font-weight: 800; lett
 .toggle button.on { background: var(--pine-dark); color: #fff; font-weight: 700; }
 .count { margin-left: auto; color: var(--muted); font-size: 13.5px; }
 table { width: 100%; border-collapse: collapse; background: var(--card); }
-th, td { padding: 4px 10px; line-height: 1.35; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th, td { padding: 3px 9px; line-height: 1.3; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { font-size: 12.5px; color: var(--muted); font-weight: 700; cursor: pointer; white-space: nowrap; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tbody tr { cursor: pointer; }

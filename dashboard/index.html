@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Launch Radar — every pre-token protocol, ranked by what its launch would be worth</title>
+<title>Token Launch Radar — fitted odds, walk-forward value, every term held-out tested</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -15,14 +15,15 @@
 <main>
   <section class="hero">
     <div class="hero-text">
-      <h1>Which pre-token protocol is worth farming next?</h1>
-      <p>All 758 protocols in the snapshot accounted for; the 198 that record no token and are not a
-      wrapped, staked or bridged product ranked by a fitted value model. Pick a row for its
-      arithmetic and farm plan.</p>
+      <h1>Fitted odds. Walk-forward value. Maturity dropped.</h1>
+      <p>Which pre-token protocol is worth farming next? Both halves of the price are fitted and
+      tested out of sample; a term that fails its held-out test is removed. Pick a row for its
+      arithmetic, rank range and farm economics.</p>
       <p class="formula" id="formula"></p>
     </div>
     <dl class="stats" id="stats"></dl>
   </section>
+  <p class="strip" id="strip" aria-label="Integrity strip"></p>
 
   <section class="controls" aria-label="Filters">
     <label>Search <input id="q" type="search" placeholder="name, category or chain"></label>
@@ -30,7 +31,7 @@
     <label>Chain <select id="chain"><option value="">All chains</option></select></label>
     <span class="toggle" role="group" aria-label="Token status">
       <button id="viewPre" class="on" type="button">Pre-token board</button>
-      <button id="viewLive" type="button">Live tokens (set aside)</button>
+      <button id="viewLive" type="button">Live tokens set aside</button>
     </span>
     <label class="check"><input id="wl" type="checkbox"> Watchlist only</label>
     <label>Sort <select id="sort">
@@ -38,8 +39,9 @@
       <option value="tvl">TVL</option>
       <option value="growth">7-day growth</option>
       <option value="age">Age with no token</option>
-      <option value="odds">Launch odds</option>
+      <option value="odds">Fitted token odds</option>
       <option value="iflaunched">Value if launched</option>
+      <option value="perhour">Farm net per hour</option>
       <option value="name">Name</option>
     </select></label>
     <span id="count" class="count"></span>
@@ -48,20 +50,23 @@
   <section id="boardWrap">
     <table id="board">
       <thead><tr>
-        <th data-sort="rank">Rank</th><th data-sort="name">Protocol</th><th>Chains</th>
+        <th data-sort="rank">Rank<br><span class="thsub">p10–p90, 200 refits</span></th>
+        <th data-sort="name">Protocol</th><th>Chains</th>
         <th data-sort="tvl" class="num">TVL</th>
         <th data-sort="growth" class="num">7-day growth</th>
         <th data-sort="age" class="num">Age, no token</th>
-        <th data-sort="odds" class="num">Launch odds</th>
-        <th data-sort="rank" class="num">Implied value (odds-weighted)</th><th>Status</th>
+        <th data-sort="odds" class="num">Fitted odds</th>
+        <th data-sort="rank" class="num">Implied value (odds-weighted)</th>
+        <th data-sort="perhour" class="num">Farm net / hour</th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
-    <p class="tablenote">Under each implied value sits the value if launched, before odds. The
-    multiplier under each growth and age figure is what that figure does to the value: growth is
-    clamped to −60%…+120% and counts at half weight; maturity runs from ×0.600 for a new protocol
-    to ×1.000 at three years with no token. Implied value is this model's odds-weighted estimate,
-    not a price and not a promise that a token will exist.</p>
+    <p class="tablenote">Under each rank, its p10–p90 range over 200 seeded bootstrap refits of both
+    models. Under each implied value, the value if launched before odds. The multiplier under each
+    growth figure is the fitted growth term; there is no maturity multiplier — it was tested
+    held-out, made error worse, and was dropped. Farm net per hour uses the stated pro-rata
+    assumptions in the detail view, net of gas and the T-bill hurdle. Implied value is this model's
+    odds-weighted estimate, not a price and not a promise that a token will exist.</p>
   </section>
 
   <section id="liveWrap" hidden>
@@ -81,20 +86,18 @@
 
 <footer>
   <p><strong>How the value is priced (model <span id="model2"></span>).</strong>
-  Implied value = fitted value if launched × growth multiplier × maturity multiplier × launch
-  odds. The fitted value is a Huber-robust size curve — log<sub>10</sub> market cap on
-  log<sub>10</sub> TVL and its square — fitted at runtime to the live-token protocols with a
-  positive market cap, plus a category residual shrunk toward zero (k = 8) so a thin category
-  cannot set its own price. Five-fold held-out validation over those live protocols, refitting
-  without each held-out fifth, is shown in the stats panel beside the median-ratio baseline
-  (<span id="globalRatio"></span>) it beats. The growth multiplier is 1 + the seven-day TVL change
-  (clamped to −60%…+120%) at half weight. The maturity multiplier is 0.6 + 0.4 × the years run
-  with no token, capped at three years (an unrecorded listing date counts as one year). Launch
-  odds are a stated logistic prior over size, age, growth and chain count — the snapshot carries
-  no launch label to fit them to, so they are labelled a prior, and the value if launched is
-  shown beside the odds-weighted implied value. One function prices every row from the snapshot's
-  own figures — TVL, seven-day growth, time with no token — and no name is priced from a list.
-  The page recomputes every row from the same rounded parts board.json carries.</p>
+  Implied value = fitted value if launched × fitted token odds. The fitted value is a Huber-robust
+  size curve — log<sub>10</sub> market cap on log<sub>10</sub> TVL, its square and the clamped
+  seven-day growth — fitted at runtime to the live-token protocols with a positive market cap, plus
+  a category residual shrunk toward zero (k = 2) and capped at half a decade so a one-peer category
+  cannot set a price. <span id="termTests"></span> <span id="walkForward"></span></p>
+  <p><strong>How the odds are fitted.</strong> <span id="oddsMethod"></span> The label is a record in
+  this snapshot, not a forecast of a launch date; the value if launched is shown beside the
+  odds-weighted implied value so the two claims stay separate. Rank ranges and coefficient errors
+  come from 200 seeded bootstrap refits of both models.</p>
+  <p><strong>Farm economics, assumptions stated.</strong> <span id="farmMethod"></span> These are
+  assumptions chosen to be conservative, not observations: change the wallet count and the verdict
+  moves, which is why each detail view also shows the break-even implied value.</p>
   <p><strong>The accounting.</strong> <span id="accounting"></span> Every protocol sits in exactly
   one bucket, computed from the snapshot at runtime; nothing is silently dropped.</p>
   <p><strong>What counts as pre-token.</strong> A row records no token — both gecko_id and symbol are
@@ -103,7 +106,9 @@
   lag a launch. The watchlist is the house's floor — every protocol at or above the snapshot floor
   that passes the same test — and this board covers all of it, then keeps going below the floor,
   where the early finds are. Protocols whose token already trades are set aside in the Live tokens
-  view and never mixed into the ranking.</p>
+  view and never mixed into the ranking. One function prices every row from the snapshot's own
+  figures; no name is priced from a list. The page recomputes every row from the same rounded parts
+  board.json carries.</p>
 </footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
